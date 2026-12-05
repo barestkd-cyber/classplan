@@ -485,6 +485,46 @@ body.light .hdr-tab.active { background: var(--red); }
   </div>
 </div>
 
+<!-- THE TEAM'S VIEW: availability for people on the team who are not planners -->
+<div id="cp-team" style="display:none;position:fixed;inset:0;background:#0d0d0d;z-index:1000;overflow-y:auto;-webkit-overflow-scrolling:touch;">
+  <style>
+    #cp-team{color:#e8eaf0;font-family:'Barlow',system-ui,sans-serif;}
+    .tv-hd{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.5rem;letter-spacing:1px;margin:4px 2px 12px;}
+    .tv-card{background:#161920;border:1px solid #252830;border-radius:10px;padding:16px 14px;margin-bottom:12px;}
+    .tv-t{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.15rem;letter-spacing:1px;margin-bottom:4px;}
+    .tv-p{font-size:.86rem;color:#a4a9b6;line-height:1.5;}
+    .tv-note{margin-top:10px;padding:9px 11px;border-left:3px solid #e6c463;background:#1d2029;font-size:.84rem;line-height:1.45;}
+    .tv-ok{margin-top:10px;font-weight:700;color:#5fce83;font-size:.9rem;}
+    .tv-err{margin:0 2px 12px;padding:10px 12px;border-radius:8px;background:#2a1a1a;border:1px solid #6b2a2a;color:#ffb4b4;font-size:.88rem;}
+    .tv-day{margin:14px 0 6px;font-family:'Barlow Condensed',sans-serif;font-weight:800;letter-spacing:1.5px;font-size:.95rem;color:#e6c463;text-transform:uppercase;}
+    .tv-class{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid #252830;border-radius:8px;margin-bottom:6px;}
+    .tv-class.on{border-color:#e6c463;background:#1d2029;}
+    .tv-check{display:flex;align-items:center;gap:10px;font-size:.95rem;cursor:pointer;min-height:28px;}
+    .tv-check input,.tv-star input{width:20px;height:20px;accent-color:#e6c463;flex:none;}
+    .tv-check b{display:block;font-weight:600;}
+    .tv-check em{display:block;font-style:normal;font-size:.78rem;color:#a4a9b6;margin-top:1px;}
+    .tv-star{display:flex;align-items:center;gap:6px;font-size:.8rem;color:#a4a9b6;white-space:nowrap;}
+    .tv-sum{margin-top:10px;font-weight:700;font-size:.92rem;}
+    .tv-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}
+    @media(max-width:420px){.tv-grid{grid-template-columns:1fr;}}
+    .tv-f span{display:block;font-size:.76rem;font-weight:700;color:#a4a9b6;margin-bottom:4px;}
+    .tv-in{width:100%;box-sizing:border-box;padding:11px 10px;background:#0f1116;border:1px solid #2f333d;border-radius:8px;color:#e8eaf0;font-size:.95rem;font-family:inherit;}
+    .tv-days{display:flex;flex-wrap:wrap;gap:14px;}
+    .tv-row{display:flex;justify-content:space-between;align-items:center;padding:9px 2px;border-bottom:1px solid #252830;font-size:.92rem;}
+    .tv-row button{background:none;border:0;color:#ff8f8f;font-size:.82rem;cursor:pointer;}
+    .tv-btn{width:100%;padding:14px;margin-bottom:10px;background:#e6c463;border:none;border-radius:8px;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.05rem;letter-spacing:2px;cursor:pointer;color:#111;}
+    .tv-btn.ghost{background:transparent;border:1px solid #3a3f4b;color:#e8eaf0;margin-top:10px;}
+    .tv-btn:disabled{opacity:.5;}
+  </style>
+  <div style="max-width:560px;margin:0 auto;padding:16px 14px 60px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:22px;letter-spacing:.08em;">BARES<span style="color:var(--red);">TKD</span> TEAM</div>
+      <button onclick="BTKD.signOut().then(function(){location.reload();})" style="background:none;border:1px solid #3a3f4b;border-radius:6px;color:#a4a9b6;padding:7px 12px;font-size:.8rem;cursor:pointer;">Sign out</button>
+    </div>
+    <div id="cp-team-body"></div>
+  </div>
+</div>
+
 <header style="height:auto;padding:12px 14px;flex-direction:column;align-items:stretch;border-bottom:none;">
   <div style="display:flex;align-items:center;justify-content:space-between;">
     <div style="line-height:1.1;">
@@ -4935,7 +4975,7 @@ async function initAuth(){
   if(session?.user){
     currentUser = session.user;
     await loadUserProfile();
-    if(!cpIsStaff()){ showCpDenied(); return; }
+    if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
     showCpApp();
     await hydrateScheduleTemplate();
     await loadCycleFromSupabase();
@@ -4959,11 +4999,189 @@ async function submitNewPassword(){
   document.getElementById('new-password-modal').style.display = 'none';
   currentUser = user;
   await loadUserProfile();
-  if(!cpIsStaff()){ showCpDenied(); return; }
+  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
   showCpApp();
   await hydrateScheduleTemplate();
   await loadCycleFromSupabase();
   renderCycleManager();
+}
+
+/* ═══ THE TEAM'S VIEW ══════════════════════════════════════════════════════
+ * Somebody on the team who is not a planner lands here instead of "No
+ * access" (owner, 2026-12-05). For now it holds one thing: the monthly
+ * availability form. Everything comes from the team-availability function,
+ * which knows them by their linked account and never sends pay.
+ */
+const TEAM_FN = 'https://akdncbzxiwvihfcyijvm.supabase.co/functions/v1/team-availability';
+const TV_DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const TV = { me:null, d:null, saving:false, done:false, msg:'' };
+
+async function tvCall(body){
+  const session = await BTKD.getSession();
+  const res = await fetch(TEAM_FN, {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + (session ? session.access_token : '') },
+    body: JSON.stringify(body)
+  });
+  const out = await res.json().catch(() => ({}));
+  if(!res.ok && !out.error) out.error = 'Could not reach the server.';
+  return out;
+}
+/* Planner or not: a planner goes to the planner; anybody else on the team
+ * gets the team view; everybody else is told they have no access. */
+async function cpTeamOrDenied(){
+  let me = null;
+  try{ me = await tvCall({ action:'me' }); }catch(e){ me = null; }
+  if(!me || !me.team){ showCpDenied(); return; }
+  TV.me = me;
+  tvStart();
+  document.getElementById('cp-loading').style.display = 'none';
+  document.getElementById('cp-login').style.display = 'none';
+  document.getElementById('cp-team').style.display = 'block';
+  tvRender();
+}
+function tvStart(){
+  const s = TV.me.submission;
+  TV.done = false; TV.msg = '';
+  TV.d = {
+    unavailable_month: !!(s && s.unavailable_month),
+    class_ids: s ? s.class_ids.slice() : [], preferred_ids: s ? s.preferred_ids.slice() : [],
+    max_days: s ? s.max_days : null, desired_hours: s ? s.desired_hours : null, max_hours: s ? s.max_hours : null,
+    preferred_days: s ? (s.preferred_days||[]).slice() : [], work_all: s ? s.work_all : null, sub_ok: s ? s.sub_ok : null,
+    notes: s ? (s.notes||'') : '', dates_off: s ? (s.dates_off||[]).slice() : []
+  };
+}
+function tvEsc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function tvMonth(ymd){
+  const p = String(ymd||'').split('-').map(Number);
+  return ['January','February','March','April','May','June','July','August','September','October','November','December'][p[1]-1] + ' ' + p[0];
+}
+function tvDate(ymd){ const p = String(ymd||'').split('-'); return p.length === 3 ? p[1] + '/' + p[2] + '/' + p[0] : ''; }
+function tvMonthEnd(ymd){ const p = String(ymd).split('-').map(Number); return new Date(Date.UTC(p[0], p[1], 0)).toISOString().slice(0,10); }
+/* Hours a week for the classes ticked. */
+function tvHours(classes, ids){
+  const mins = (classes||[]).filter(c => ids.indexOf(c.id) !== -1).reduce((a, c) => a + (Number(c.duration)||0), 0);
+  return Math.round(mins/60*100)/100;
+}
+function tvRoleWord(role){ return role === 'both' ? 'Lead or assist' : role === 'lead' ? 'Lead' : 'Assist'; }
+function tvSelect(onchange, value, options){
+  return '<select onchange="'+onchange+'" class="tv-in">'
+    + options.map(o => '<option value="'+o[0]+'"'+(String(o[0]) === String(value == null ? '' : value) ? ' selected' : '')+'>'+tvEsc(o[1])+'</option>').join('') + '</select>';
+}
+function tvNums(from, to, none){ const o = [['', none]]; for(let i = from; i <= to; i++) o.push([i, String(i)]); return o; }
+function tvField(label, inner){ return '<label class="tv-f"><span>'+label+'</span>'+inner+'</label>'; }
+
+function tvRender(){
+  const box = document.getElementById('cp-team-body');
+  const me = TV.me, p = me.period, d = TV.d;
+  let h = '<div class="tv-hd">Hi ' + tvEsc(me.first_name || '') + '</div>';
+  if(me.kind === 'leader' || !p){
+    h += '<div class="tv-card"><div class="tv-t">Nothing to fill in right now</div><div class="tv-p">When availability opens for a month, the form shows up here.</div></div>';
+    box.innerHTML = h; return;
+  }
+  const open = p.state === 'open';
+  const s = me.submission;
+  h += '<div class="tv-card"><div class="tv-t">Availability for ' + tvEsc(tvMonth(p.month)) + '</div>'
+    + '<div class="tv-p">' + (open ? 'Due by ' + tvDate(p.closes_on) + '. You can change it until then.'
+        : p.state === 'upcoming' ? 'Opens ' + tvDate(p.opens_on) + '.' : 'Closed ' + tvDate(p.closes_on) + '.') + '</div>'
+    + '<div class="tv-note">Sending your availability does not guarantee scheduled hours.</div>'
+    + (s && s.status === 'submitted' ? '<div class="tv-ok">Submitted' + (s.unavailable_month ? ': not available this month' : '') + '</div>' : '')
+    + '</div>';
+  if(TV.done){
+    h += '<div class="tv-card"><div class="tv-t">Got it</div><div class="tv-p">Your availability for ' + tvEsc(tvMonth(p.month)) + ' is in.'
+      + (open ? ' You can change it until ' + tvDate(p.closes_on) + '.' : '') + '</div>'
+      + '<button class="tv-btn ghost" onclick="TV.done=false;tvRender()">Change it</button></div>';
+    box.innerHTML = h; return;
+  }
+  if(!open){
+    if(s && !s.unavailable_month){
+      const mine = me.classes.filter(c => s.class_ids.indexOf(c.id) !== -1);
+      h += '<div class="tv-card"><div class="tv-t">What you sent</div>'
+        + (mine.length ? mine.map(c => '<div class="tv-row">' + tvEsc(TV_DAYS[c.day] + ' ' + c.time + ' ' + c.label) + '</div>').join('') : '<div class="tv-p">No classes.</div>') + '</div>';
+    }
+    box.innerHTML = h; return;
+  }
+
+  h += '<div class="tv-card"><label class="tv-check"><input type="checkbox" ' + (d.unavailable_month ? 'checked' : '') + ' onchange="tvSet(\'unavailable_month\',this.checked)"><span>I am not available this month</span></label></div>';
+
+  if(!d.unavailable_month){
+    h += '<div class="tv-card"><div class="tv-t">Classes you can work</div><div class="tv-p">Tick every class you are available and willing to work, each week.</div>';
+    if(!me.classes.length) h += '<div class="tv-p">No classes are set up for you yet.</div>';
+    TV_DAYS.forEach((dn, day) => {
+      const list = me.classes.filter(c => c.day === day);
+      if(!list.length) return;
+      h += '<div class="tv-day">' + dn + '</div>';
+      list.forEach(c => {
+        const on = d.class_ids.indexOf(c.id) !== -1, star = d.preferred_ids.indexOf(c.id) !== -1;
+        h += '<div class="tv-class' + (on ? ' on' : '') + '"><label class="tv-check"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="tvToggle(\'class_ids\',\'' + c.id + '\',this.checked)">'
+          + '<span><b>' + tvEsc(c.time + ' ' + c.label) + '</b><em>' + c.duration + ' min · ' + tvRoleWord(c.role) + '</em></span></label>'
+          + (on ? '<label class="tv-star"><input type="checkbox" ' + (star ? 'checked' : '') + ' onchange="tvToggle(\'preferred_ids\',\'' + c.id + '\',this.checked)">Preferred</label>' : '')
+          + '</div>';
+      });
+    });
+    h += '<div class="tv-sum">' + d.class_ids.length + (d.class_ids.length === 1 ? ' class' : ' classes') + ' · about ' + tvHours(me.classes, d.class_ids) + ' hours a week</div></div>';
+
+    const yn = v => v === true ? 'yes' : v === false ? 'no' : '';
+    h += '<div class="tv-card"><div class="tv-t">How much you want to work</div><div class="tv-grid">'
+      + tvField('Most days a week', tvSelect("tvSet('max_days',this.value)", d.max_days, tvNums(1, 6, 'No maximum')))
+      + tvField('Hours a week you want', tvSelect("tvSet('desired_hours',this.value)", d.desired_hours == null ? '' : Number(d.desired_hours), tvNums(1, 20, 'No preference')))
+      + tvField('Most hours a week', tvSelect("tvSet('max_hours',this.value)", d.max_hours == null ? '' : Number(d.max_hours), tvNums(1, 25, 'No maximum')))
+      + tvField('Work every class you ticked?', tvSelect("tvSet('work_all',this.value)", yn(d.work_all), [['','Choose'],['yes','Yes'],['no','No, fewer']]))
+      + tvField('Fill in as a substitute?', tvSelect("tvSet('sub_ok',this.value)", yn(d.sub_ok), [['','Choose'],['yes','Yes'],['no','No']]))
+      + '</div><div class="tv-day">Days you prefer</div><div class="tv-days">'
+      + TV_DAYS.slice(0, 6).map((dn, day) => '<label class="tv-check"><input type="checkbox" ' + (d.preferred_days.indexOf(day) !== -1 ? 'checked' : '') + ' onchange="tvToggle(\'preferred_days\',' + day + ',this.checked)"><span>' + dn.slice(0, 3) + '</span></label>').join('')
+      + '</div><div class="tv-p" style="margin-top:6px">Leave them blank for no preference.</div></div>';
+
+    h += '<div class="tv-card"><div class="tv-t">Dates you are out</div><div class="tv-p">Single days in ' + tvEsc(tvMonth(p.month)) + ' you cannot work.</div>'
+      + '<div style="display:flex;gap:8px;margin-top:8px"><input type="date" id="tvOff" class="tv-in" min="' + p.month + '" max="' + tvMonthEnd(p.month) + '"><button class="tv-btn ghost" style="width:auto;margin:0;padding:0 18px" onclick="tvAddOff()">Add</button></div>'
+      + d.dates_off.map(x => '<div class="tv-row">' + tvDate(x) + '<button onclick="tvDropOff(\'' + x + '\')">Remove</button></div>').join('') + '</div>';
+  }
+  h += '<div class="tv-card"><div class="tv-t">Anything else</div><textarea class="tv-in" rows="3" onchange="tvSet(\'notes\',this.value)" placeholder="Requests or notes">' + tvEsc(d.notes) + '</textarea></div>';
+  if(TV.msg) h += '<div class="tv-err">' + tvEsc(TV.msg) + '</div>';
+  h += '<button class="tv-btn" ' + (TV.saving ? 'disabled' : '') + ' onclick="tvSave(true)">' + (s && s.status === 'submitted' ? 'Send changes' : 'Send my availability') + '</button>'
+    + (s && s.status === 'submitted' ? '' : '<button class="tv-btn ghost" ' + (TV.saving ? 'disabled' : '') + ' onclick="tvSave(false)">Save and finish later</button>');
+  box.innerHTML = h;
+}
+function tvSet(field, value){
+  const d = TV.d;
+  if(field === 'unavailable_month'){ d.unavailable_month = !!value; tvRender(); return; }
+  if(field === 'work_all' || field === 'sub_ok'){ d[field] = value === 'yes' ? true : value === 'no' ? false : null; return; }
+  if(field === 'notes'){ d.notes = value; return; }
+  d[field] = value === '' ? null : Number(value);
+}
+function tvToggle(list, value, on){
+  const d = TV.d, v = list === 'preferred_days' ? Number(value) : value;
+  const i = d[list].indexOf(v);
+  if(on && i === -1) d[list].push(v);
+  if(!on && i !== -1) d[list].splice(i, 1);
+  if(list === 'class_ids'){
+    if(!on) d.preferred_ids = d.preferred_ids.filter(x => x !== v);
+    tvRender();
+  }
+}
+function tvAddOff(){
+  const el = document.getElementById('tvOff');
+  if(!el || !el.value) return;
+  if(TV.d.dates_off.indexOf(el.value) === -1) TV.d.dates_off.push(el.value);
+  TV.d.dates_off.sort();
+  tvRender();
+}
+function tvDropOff(ymd){ TV.d.dates_off = TV.d.dates_off.filter(x => x !== ymd); tvRender(); }
+async function tvSave(submit){
+  if(TV.saving) return;
+  TV.saving = true; TV.msg = ''; tvRender();
+  let out;
+  try{ out = await tvCall({ action:'save', period_id: TV.me.period.id, submit: submit, data: TV.d }); }
+  catch(e){ out = { error:'Could not reach the server. Nothing was saved.' }; }
+  TV.saving = false;
+  if(!out || out.error){ TV.msg = (out && out.error) || 'Nothing was saved.'; tvRender(); return; }
+  const me = await tvCall({ action:'me' }).catch(() => null);
+  if(me && me.team){ TV.me = me; tvStart(); }
+  TV.done = !!submit;
+  if(!submit) TV.msg = 'Saved. It is not sent yet.';
+  tvRender();
+  window.scrollTo(0, 0);
+  const wrap = document.getElementById('cp-team'); if(wrap) wrap.scrollTop = 0;
 }
 
 function showCpApp(){
@@ -5008,7 +5226,7 @@ async function doCpLogin(){
   if(error){ err.style.display='block'; return; }
   currentUser = user;
   await loadUserProfile();
-  if(!cpIsStaff()){ showCpDenied(); return; }
+  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
   showCpApp();
   await hydrateScheduleTemplate();
   await loadCycleFromSupabase();
@@ -5060,7 +5278,7 @@ async function doAuthSignin(){
   const { user, error } = await BTKD.signIn({ email, password: pw });
   if(error){err.textContent=error;err.style.display='block';return;}
   currentUser=user; closeAuthModal(); await loadUserProfile();
-  if(!cpIsStaff()){ showCpDenied(); return; }
+  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
 }
 
 async function doAuthSignup(){
@@ -5075,7 +5293,7 @@ async function doAuthSignup(){
   // With email confirmation on, there is no session until the emailed link is clicked.
   if(!(await BTKD.getSession())){ closeAuthModal(); showToast('Account created. Check your email to confirm it, then sign in.'); return; }
   currentUser=user; closeAuthModal(); await loadUserProfile();
-  if(!cpIsStaff()){ showCpDenied(); return; }
+  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
 }
 
 initAuth();
