@@ -4983,7 +4983,7 @@ async function initAuth(){
   if(session?.user){
     currentUser = session.user;
     await loadUserProfile();
-    if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
+    if(!cpIsStaff() || cpWantsTeam()){ await cpTeamOrDenied(); return; }
     showCpApp();
     await hydrateScheduleTemplate();
     await loadCycleFromSupabase();
@@ -5007,7 +5007,7 @@ async function submitNewPassword(){
   document.getElementById('new-password-modal').style.display = 'none';
   currentUser = user;
   await loadUserProfile();
-  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
+  if(!cpIsStaff() || cpWantsTeam()){ await cpTeamOrDenied(); return; }
   showCpApp();
   await hydrateScheduleTemplate();
   await loadCycleFromSupabase();
@@ -5258,6 +5258,10 @@ function showCpApp(){
 // Who gets in: admin and staff accounts, and accounts added as class planners
 // (Admin, Roster). Students do not.
 function cpIsStaff(){ return currentRole === 'admin' || currentRole === 'instructor' || isPlannerAccount; }
+// The owner can look at the team's page under his own sign-in (owner,
+// 2026-12-12): ?team on the address sends a staff account there instead of
+// the planner. It still shows only what that account's own record is owed.
+function cpWantsTeam(){ return new URLSearchParams(location.search).has('team'); }
 function showCpDenied(){
   document.getElementById('cp-loading').style.display = 'none';
   document.getElementById('cp-login').style.display = 'none';
@@ -5292,7 +5296,7 @@ async function doCpLogin(){
   if(error){ err.style.display='block'; return; }
   currentUser = user;
   await loadUserProfile();
-  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
+  if(!cpIsStaff() || cpWantsTeam()){ await cpTeamOrDenied(); return; }
   showCpApp();
   await hydrateScheduleTemplate();
   await loadCycleFromSupabase();
@@ -5344,7 +5348,7 @@ async function doAuthSignin(){
   const { user, error } = await BTKD.signIn({ email, password: pw });
   if(error){err.textContent=error;err.style.display='block';return;}
   currentUser=user; closeAuthModal(); await loadUserProfile();
-  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
+  if(!cpIsStaff() || cpWantsTeam()){ await cpTeamOrDenied(); return; }
 }
 
 async function doAuthSignup(){
@@ -5359,7 +5363,7 @@ async function doAuthSignup(){
   // With email confirmation on, there is no session until the emailed link is clicked.
   if(!(await BTKD.getSession())){ closeAuthModal(); showToast('Account created. Check your email to confirm it, then sign in.'); return; }
   currentUser=user; closeAuthModal(); await loadUserProfile();
-  if(!cpIsStaff()){ await cpTeamOrDenied(); return; }
+  if(!cpIsStaff() || cpWantsTeam()){ await cpTeamOrDenied(); return; }
 }
 
 initAuth();
