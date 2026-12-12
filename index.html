@@ -5051,12 +5051,18 @@ async function cpTeamOrDenied(){
 }
 function tvStart(){
   const s = TV.me.submission;
+  // Nothing saved for this month yet: start from what they sent last time
+  // (owner, 2026-12-12), so most months it is a look and a press. Only the
+  // classes and the substitute answer carry over; days out and notes belong
+  // to their own month.
+  const from = s || TV.me.last || null;
   TV.done = false; TV.msg = '';
   TV.d = {
     unavailable_month: !!(s && s.unavailable_month),
-    class_ids: s ? s.class_ids.slice() : [], preferred_ids: s ? s.preferred_ids.slice() : [],
-    max_days: s ? s.max_days : null, desired_hours: s ? s.desired_hours : null, max_hours: s ? s.max_hours : null,
-    preferred_days: s ? (s.preferred_days||[]).slice() : [], work_all: s ? s.work_all : null, sub_ok: s ? s.sub_ok : null,
+    class_ids: from ? (from.class_ids||[]).slice() : [],
+    // No longer asked (owner, 2026-12-12): sent empty so nothing stale is kept.
+    preferred_ids: [], max_days: null, desired_hours: null, max_hours: null, preferred_days: [], work_all: null,
+    sub_ok: from ? from.sub_ok : null,
     notes: s ? (s.notes||'') : '', dates_off: s ? (s.dates_off||[]).slice() : []
   };
 }
@@ -5077,7 +5083,6 @@ function tvSelect(onchange, value, options){
   return '<select onchange="'+onchange+'" class="tv-in">'
     + options.map(o => '<option value="'+o[0]+'"'+(String(o[0]) === String(value == null ? '' : value) ? ' selected' : '')+'>'+tvEsc(o[1])+'</option>').join('') + '</select>';
 }
-function tvNums(from, to, none){ const o = [['', none]]; for(let i = from; i <= to; i++) o.push([i, String(i)]); return o; }
 function tvField(label, inner){ return '<label class="tv-f"><span>'+label+'</span>'+inner+'</label>'; }
 
 /* The availability part of the team page, as HTML. */
@@ -5115,32 +5120,26 @@ function tvAvailHtml(){
   h += '<div class="tv-card"><label class="tv-check"><input type="checkbox" ' + (d.unavailable_month ? 'checked' : '') + ' onchange="tvSet(\'unavailable_month\',this.checked)"><span>I am not available this month</span></label></div>';
 
   if(!d.unavailable_month){
-    h += '<div class="tv-card"><div class="tv-t">Classes you can work</div><div class="tv-p">Tick every class you are available and willing to work, each week.</div>';
+    h += '<div class="tv-card"><div class="tv-t">Classes you can work</div><div class="tv-p">Check every class you are available and willing to work, each week.</div>';
     if(!me.classes.length) h += '<div class="tv-p">No classes are set up for you yet.</div>';
     TV_DAYS.forEach((dn, day) => {
       const list = me.classes.filter(c => c.day === day);
       if(!list.length) return;
       h += '<div class="tv-day">' + dn + '</div>';
       list.forEach(c => {
-        const on = d.class_ids.indexOf(c.id) !== -1, star = d.preferred_ids.indexOf(c.id) !== -1;
+        const on = d.class_ids.indexOf(c.id) !== -1;
         h += '<div class="tv-class' + (on ? ' on' : '') + '"><label class="tv-check"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="tvToggle(\'class_ids\',\'' + c.id + '\',this.checked)">'
           + '<span><b>' + tvEsc(c.time + ' ' + c.label) + '</b><em>' + c.duration + ' min · ' + tvRoleWord(c.role) + '</em></span></label>'
-          + (on ? '<label class="tv-star"><input type="checkbox" ' + (star ? 'checked' : '') + ' onchange="tvToggle(\'preferred_ids\',\'' + c.id + '\',this.checked)">Preferred</label>' : '')
           + '</div>';
       });
     });
     h += '<div class="tv-sum">' + d.class_ids.length + (d.class_ids.length === 1 ? ' class' : ' classes') + ' · about ' + tvHours(me.classes, d.class_ids) + ' hours a week</div></div>';
 
     const yn = v => v === true ? 'yes' : v === false ? 'no' : '';
-    h += '<div class="tv-card"><div class="tv-t">How much you want to work</div><div class="tv-grid">'
-      + tvField('Most days a week', tvSelect("tvSet('max_days',this.value)", d.max_days, tvNums(1, 6, 'No maximum')))
-      + tvField('Hours a week you want', tvSelect("tvSet('desired_hours',this.value)", d.desired_hours == null ? '' : Number(d.desired_hours), tvNums(1, 20, 'No preference')))
-      + tvField('Most hours a week', tvSelect("tvSet('max_hours',this.value)", d.max_hours == null ? '' : Number(d.max_hours), tvNums(1, 25, 'No maximum')))
-      + tvField('Work every class you ticked?', tvSelect("tvSet('work_all',this.value)", yn(d.work_all), [['','Choose'],['yes','Yes'],['no','No, fewer']]))
+    // One question left here (owner, 2026-12-12): it matters the day somebody is out.
+    h += '<div class="tv-card">'
       + tvField('Fill in as a substitute?', tvSelect("tvSet('sub_ok',this.value)", yn(d.sub_ok), [['','Choose'],['yes','Yes'],['no','No']]))
-      + '</div><div class="tv-day">Days you prefer</div><div class="tv-days">'
-      + TV_DAYS.slice(0, 6).map((dn, day) => '<label class="tv-check"><input type="checkbox" ' + (d.preferred_days.indexOf(day) !== -1 ? 'checked' : '') + ' onchange="tvToggle(\'preferred_days\',' + day + ',this.checked)"><span>' + dn.slice(0, 3) + '</span></label>').join('')
-      + '</div><div class="tv-p" style="margin-top:6px">Leave them blank for no preference.</div></div>';
+      + '</div>';
 
     h += '<div class="tv-card"><div class="tv-t">Dates you are out</div><div class="tv-p">Single days in ' + tvEsc(tvMonth(p.month)) + ' you cannot work.</div>'
       + '<div style="display:flex;gap:8px;margin-top:8px"><input type="date" id="tvOff" class="tv-in" min="' + p.month + '" max="' + tvMonthEnd(p.month) + '"><button class="tv-btn ghost" style="width:auto;margin:0;padding:0 18px" onclick="tvAddOff()">Add</button></div>'
@@ -5216,19 +5215,15 @@ function tvPlansHtml(){
 function tvSet(field, value){
   const d = TV.d;
   if(field === 'unavailable_month'){ d.unavailable_month = !!value; tvRender(); return; }
-  if(field === 'work_all' || field === 'sub_ok'){ d[field] = value === 'yes' ? true : value === 'no' ? false : null; return; }
+  if(field === 'sub_ok'){ d.sub_ok = value === 'yes' ? true : value === 'no' ? false : null; return; }
   if(field === 'notes'){ d.notes = value; return; }
-  d[field] = value === '' ? null : Number(value);
 }
 function tvToggle(list, value, on){
-  const d = TV.d, v = list === 'preferred_days' ? Number(value) : value;
+  const d = TV.d, v = value;
   const i = d[list].indexOf(v);
   if(on && i === -1) d[list].push(v);
   if(!on && i !== -1) d[list].splice(i, 1);
-  if(list === 'class_ids'){
-    if(!on) d.preferred_ids = d.preferred_ids.filter(x => x !== v);
-    tvRender();
-  }
+  if(list === 'class_ids') tvRender();
 }
 function tvAddOff(){
   const el = document.getElementById('tvOff');
