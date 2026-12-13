@@ -1030,7 +1030,6 @@ function teamSlot(w, day, time) { return (TEAMWK[w] || {})[day + '-' + time] || 
 function teamIsMe(person) { return viewAs ? !!(person.id && person.id === viewAs.id) : !!person.mine; }
 function leadsClass(w, day, time) { const ts = teamSlot(w, day, time); return !!(ts && ts.lead.some(teamIsMe)); }
 function entryWeek(entry) { return entry.weekOffset !== undefined ? entry.weekOffset : currentWeekOffset; }
-function hasCrmLead(entry) { const ts = teamSlot(entryWeek(entry), entry.day, entry.time); return !!(ts && ts.lead.length); }
 function isMine(entry) { return !!entry && leadsClass(entryWeek(entry), entry.day, entry.time); }
 function isLocked(entry) { const pd = planData[slotKey(entryWeek(entry), entry.day, entry.time)]; return !!(pd && pd.locked); }
 function canEditEntry(entry) { return isAdmin || (isMine(entry) && !isLocked(entry)); }
@@ -1300,7 +1299,7 @@ function buildGrid() {
         const beltDiv = tmpl.belt ? '<div class="cell-belt ' + progCssOf(tmpl) + '">' + tmpl.belt + '</div>' : '';
         const instrDiv = instructor
           ? '<div class="cell-instructor">' + instructor + '</div>'
-          : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + (isAdmin ? 'Assign' : '—') + '</div>';
+          : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
         pill.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH,tmpl.timeM) + '</div>' +
           '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
           beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
@@ -1353,7 +1352,7 @@ function buildGrid() {
       const beltDiv = tmpl.belt ? '<div class="cell-belt ' + progCssOf(tmpl) + '">' + tmpl.belt + '</div>' : '';
       const instrDiv = instructor
         ? '<div class="cell-instructor">' + instructor + '</div>'
-        : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + (isAdmin ? 'Assign' : '—') + '</div>';
+        : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
       cell.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH, tmpl.timeM) + '</div>' +
         '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
         beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
@@ -1399,7 +1398,6 @@ function openCellModal(entry) {
     <div style="width:100%;display:flex;flex-direction:column;gap:6px;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#27ae60;">${entry.instructor || 'Unassigned'}</span>
-        ${isAdmin && !hasCrmLead(entry) ? '<button class="meta-mini-btn" onclick="openReassignPanel()">' + (entry.instructor ? 'Reassign' : 'Assign') + '</button>' : ''}
       </div>
       ${modalTeamHtml(entry)}
       ${leaders.length > 0 || isAdmin ? `
@@ -2932,149 +2930,6 @@ function openArchiveRunView(c, wi, cycle) {
 
   currentEntry = fakeEntry;
   openCellModal(fakeEntry);
-}
-
-function openReassignPanel() {
-  const existing = document.getElementById('reassignPopup');
-  if (existing) existing.remove();
-
-  const instructors = instructorOptions();
-  const popup = document.createElement('div');
-  popup.id = 'reassignPopup';
-  popup.style.cssText = 'position:fixed;inset:0;z-index:700;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.75);';
-  popup.innerHTML = `
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:6px;width:100%;max-width:360px;">
-      <div style="background:var(--dark);border-bottom:1px solid var(--border);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;">
-        <div style="font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:15px;letter-spacing:.04em;">${currentEntry.instructor ? 'Reassign Instructor' : 'Assign Instructor'}</div>
-        <button onclick="document.getElementById('reassignPopup').remove()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
-      </div>
-      <div style="padding:14px;display:flex;flex-direction:column;gap:10px;">
-        ${currentEntry.instructor ? '<div style="font-size:12px;color:var(--muted);">Currently: <strong style="color:#27ae60;">' + escTpl(currentEntry.instructor) + '</strong></div>' : ''}
-        ${instructors.length ? '' : '<div style="font-size:12px;color:var(--muted);">No instructors yet. Add them in Admin, Roster.</div>'}
-        <select id="reassignSelect" style="width:100%;background:var(--black);border:1px solid var(--bl);color:var(--text);font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:700;padding:9px 10px;border-radius:3px;outline:none;appearance:none;-webkit-appearance:none;">
-          <option value="">Select instructor...</option>
-          ${instructors.map(o=>`<option value="${o.id}">${escTpl(o.name)}</option>`).join('')}
-        </select>
-        <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);cursor:pointer;">
-          <input type="checkbox" id="reassignEveryWeek" checked> Every week (their regular class)
-        </label>
-        <div id="reassignConfirmRow" style="display:none;background:var(--dark);border:1px solid var(--border);border-radius:3px;padding:10px 12px;">
-          <div id="reassignConfirmMsg" style="font-size:12px;color:var(--text);margin-bottom:10px;"></div>
-          <div style="display:flex;gap:8px;">
-            <button onclick="doReassign(false)" style="flex:1;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;background:var(--gold);color:var(--black);border:none;padding:8px;border-radius:3px;cursor:pointer;">Keep Plan</button>
-            <button onclick="doReassign(true)" style="flex:1;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;background:none;border:1px solid var(--red);color:var(--red);padding:8px;border-radius:3px;cursor:pointer;">Wipe Plan</button>
-          </div>
-        </div>
-        <button id="reassignConfirmBtn" onclick="confirmReassign()" style="width:100%;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;background:var(--gold);color:var(--black);border:none;padding:10px;border-radius:3px;cursor:pointer;">${currentEntry.instructor ? 'Reassign' : 'Assign'}</button>
-        ${currentEntry.instructor ? '<button onclick="doUnassign(this)" style="width:100%;margin-top:8px;font-family:\'Barlow Condensed\',sans-serif;font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;background:none;border:1px solid var(--red);color:var(--red);padding:9px;border-radius:3px;cursor:pointer;">Unassign Instructor</button>' : ''}
-      </div>
-    </div>
-  `;
-  popup.addEventListener('click', e => { if (e.target===popup) popup.remove(); });
-  document.body.appendChild(popup);
-}
-
-function confirmReassign() {
-  const sel = document.getElementById('reassignSelect');
-  const newId = sel ? sel.value : '';
-  if (!newId) { showToast('Select an instructor first'); return; }
-  const acct = instructorOptions().find(o => o.id === newId);
-  if (!acct) return;
-
-  const wk = currentEntry.weekOffset !== undefined ? currentEntry.weekOffset : currentWeekOffset;
-  const key = slotKey(wk, currentEntry.day, currentEntry.time);
-  const hasPlan = planData[key] && planData[key].planId;
-  const isFirstAssign = !currentEntry.instructorId && !currentEntry.instructor;
-
-  if (hasPlan && !isFirstAssign && newId !== currentEntry.instructorId) {
-    // Show inline plan-handling confirmation
-    document.getElementById('reassignConfirmBtn').style.display = 'none';
-    document.getElementById('reassignSelect').disabled = true;
-    const confirmRow = document.getElementById('reassignConfirmRow');
-    document.getElementById('reassignConfirmMsg').textContent = `Reassign to ${acct.name}? This class already has a plan from ${currentEntry.instructor}.`;
-    confirmRow.style.display = 'block';
-  } else {
-    // No plan — just reassign directly
-    doReassign(false);
-  }
-}
-
-function scheduleSlotOf(entry) {
-  return SCHEDULE_TEMPLATE.find(t => t.day === entry.day && t.time === entry.time) || null;
-}
-
-// The class's regular instructor, by account, for every week that has no
-// assignment of its own. Saved straight to the shared schedule.
-async function setRegularInstructor(tmpl, acct) {
-  const { error } = await sb.from('schedule_template')
-    .update({ default_instructor_id: acct ? acct.id : null, default_instructor: acct ? acct.name : '' })
-    .eq('day', tmpl.day).eq('time', tmpl.time);
-  if (error) { console.error('regular instructor', error); showToast('Not saved: ' + error.message); return false; }
-  tmpl.defaultInstructorId = acct ? acct.id : null;
-  tmpl.defaultInstructor = acct ? acct.name : '';
-  return true;
-}
-
-async function doReassign(wipePlan) {
-  const sel = document.getElementById('reassignSelect');
-  const newId = sel ? sel.value : '';
-  const acct = instructorOptions().find(o => o.id === newId);
-  if (!acct) return;
-  const everyWeek = !!(document.getElementById('reassignEveryWeek') || {}).checked;
-
-  const wk = currentEntry.weekOffset !== undefined ? currentEntry.weekOffset : currentWeekOffset;
-  const key = slotKey(wk, currentEntry.day, currentEntry.time);
-  if (!planData[key]) planData[key] = {status:'none', instructor:'', planId:null};
-
-  if (everyWeek) {
-    const tmpl = scheduleSlotOf(currentEntry);
-    if (tmpl && !(await setRegularInstructor(tmpl, acct))) return;
-  }
-
-  if (wipePlan) {
-    planData[key].planId = null;
-    planData[key].planContent = null;
-    planData[key].status = 'none';
-  }
-
-  planData[key].instructorId = acct.id;
-  planData[key].instructor = acct.name;
-  currentEntry.instructorId = acct.id;
-  currentEntry.instructor = acct.name;
-  saveSlot(key);
-
-  document.getElementById('reassignPopup').remove();
-  buildGrid();
-  showToast(everyWeek ? `${acct.name} teaches this class every week` : `${acct.name} teaches this class this week`);
-  openCellModal(currentEntry);
-}
-
-function doUnassign(btn) {
-  const tmpl = scheduleSlotOf(currentEntry);
-  const isRegular = !!(tmpl && tmpl.defaultInstructorId && tmpl.defaultInstructorId === currentEntry.instructorId);
-  // inlineConfirm draws its message as markup, and names come from accounts.
-  const who = escTpl(currentEntry.instructor);
-  const msg = isRegular
-    ? `Unassign ${who} from this class every week? Plans stay.`
-    : (tmpl && tmpl.defaultInstructor)
-      ? `Take ${who} off this week? ${escTpl(tmpl.defaultInstructor)}, the regular instructor, has it again.`
-      : 'Unassign the instructor from this week? The plan stays.';
-  inlineConfirm(btn, msg, async () => {
-    if (isRegular && !(await setRegularInstructor(tmpl, null))) return;
-    const wk = currentEntry.weekOffset !== undefined ? currentEntry.weekOffset : currentWeekOffset;
-    const key = slotKey(wk, currentEntry.day, currentEntry.time);
-    if (!planData[key]) planData[key] = {status:'none', instructor:'', planId:null};
-    planData[key].instructor = '';
-    planData[key].instructorId = null;
-    currentEntry.instructor = '';
-    currentEntry.instructorId = null;
-    saveSlot(key);
-    const popup = document.getElementById('reassignPopup');
-    if (popup) popup.remove();
-    buildGrid();
-    closeModal();
-    showToast('Instructor unassigned');
-  });
 }
 
 function openArchPopup(key) {

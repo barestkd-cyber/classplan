@@ -54,7 +54,7 @@ function page(extra) {
     showToast: m => toasts.push(m), console: { error() {} },
     sb: { from: () => ({ upsert: async r => { upserts.push(r); return { error: null }; } }) },
   }, extra || {}));
-  vm.runInContext(['actingId', 'actingName', 'teamSlot', 'teamIsMe', 'leadsClass', 'entryWeek', 'hasCrmLead', 'isMine', 'isLocked',
+  vm.runInContext(['actingId', 'actingName', 'teamSlot', 'teamIsMe', 'leadsClass', 'entryWeek', 'isMine', 'isLocked',
     'canEditEntry', 'slotInstructor', 'claimInheritedWeek', 'cpIsStaff', 'saveSlot', 'parseSlotKey', 'localYMD', 'slotKey',
     'teamWeeksFrom', 'cellAssistHtml', 'modalTeamHtml'].map(grab).join('\n'), ctx);
   return { ctx, upserts, toasts };
@@ -141,7 +141,6 @@ const entry = (extra) => Object.assign({ day: 0, time: '5:45', weekOffset: 0 }, 
     const who = ctx.slotInstructor({ instructor: 'Old Name', instructorId: OTHER }, CLASS_A, 0);
     assert.strictEqual(who.name, 'Second P, Sample O');
     assert.strictEqual(who.id, ME);
-    assert.strictEqual(ctx.hasCrmLead(entry()), true);
     assert.ok(ctx.cellAssistHtml(0, CLASS_A).includes('Third Q'));
     assert.ok(ctx.modalTeamHtml(entry()).includes('Assist Third Q'));
   });
@@ -150,7 +149,6 @@ const entry = (extra) => Object.assign({ day: 0, time: '5:45', weekOffset: 0 }, 
     const { ctx } = page();
     assert.deepStrictEqual({ ...ctx.slotInstructor({ status: 'none', instructor: '', planId: null }, CLASS_A, 0) }, { id: ME, name: 'Sample One' });
     assert.strictEqual(ctx.slotInstructor({ instructor: 'Second Person', instructorId: OTHER }, CLASS_A, 0).id, OTHER);
-    assert.strictEqual(ctx.hasCrmLead(entry()), false);
     assert.strictEqual(ctx.cellAssistHtml(0, CLASS_A), '');
   });
 
@@ -201,6 +199,11 @@ const entry = (extra) => Object.assign({ day: 0, time: '5:45', weekOffset: 0 }, 
     assert.ok(src.includes('const canPlan = canEditEntry(entry);'));
     assert.ok(!src.includes('isAdmin || isMine(entry)'));
     assert.ok(/function openPlanEntry\(entry\) \{\s+if \(!canEditEntry\(entry\)\)/.test(src));
+  });
+
+  await test('the planner has no Assign button of its own: the CRM Schedule decides (owner, 2026-12-12)', () => {
+    assert.ok(!/openReassignPanel|doReassign|doUnassign|setRegularInstructor/.test(src));
+    assert.ok(!src.includes("(isAdmin ? 'Assign' : '—')"));
   });
 
   await test('a class planner account gets in; a student does not', () => {
