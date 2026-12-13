@@ -49,6 +49,11 @@ test('the page lists my classes first, then everybody for the week picked', () =
   cp.TV.sched = DAYS; cp.TV.schedWeek = undefined;
   const h = cp.tvSchedHtml();
   assert.ok(h.indexOf('Your classes') < h.indexOf('Full schedule'));
+  // My classes read as a table, one line a class: date, time, class, role.
+  const sheet = h.slice(0, h.indexOf('Full schedule'));
+  assert.ok(sheet.includes('<th>Date</th><th>Time</th><th>Class</th><th>Role</th>'));
+  assert.ok(sheet.includes('<td>Tue 01/05</td><td>4:30 PM</td><td>Early</td><td>Assist</td>'));
+  assert.ok(sheet.includes('<td>Tue 01/12</td><td>6:15 PM</td><td>Late</td><td>Lead</td>'));
   // The first week is picked; the second week's helper is not on screen.
   assert.equal(cp.TV.schedWeek, '2027-01-04');
   const full = h.slice(h.indexOf('Full schedule'));

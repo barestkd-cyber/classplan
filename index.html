@@ -512,6 +512,18 @@ body.light .hdr-tab.active { background: var(--red); }
     .tv-days{display:flex;flex-wrap:wrap;gap:14px;}
     .tv-row{display:flex;justify-content:space-between;align-items:center;padding:9px 2px;border-bottom:1px solid #252830;font-size:.92rem;}
     .tv-row button{background:none;border:0;color:#ff8f8f;font-size:.82rem;cursor:pointer;}
+    /* Your classes: a printed page, not a form (owner, 2026-12-12). */
+    .tv-sheet{background:#fff;color:#14161a;border-radius:6px;padding:16px 14px 10px;margin-bottom:12px;}
+    .tv-sheet-t{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.3rem;letter-spacing:1px;margin-bottom:8px;}
+    .tv-sheet-p{font-size:.9rem;color:#4a4f5a;padding-bottom:6px;}
+    .tv-tbl{width:100%;border-collapse:collapse;font-size:.95rem;}
+    .tv-tbl th{text-align:left;font-size:.68rem;letter-spacing:1.2px;text-transform:uppercase;color:#4a4f5a;font-weight:700;padding:0 6px 6px 0;border-bottom:2px solid #14161a;}
+    .tv-tbl td{padding:9px 6px 9px 0;vertical-align:top;}
+    .tv-tbl tr.new td{border-top:1px solid #c9ccd3;}
+    .tv-tbl tbody tr:first-child td{border-top:0;}
+    .tv-tbl td:nth-child(1){font-weight:700;white-space:nowrap;}
+    .tv-tbl td:nth-child(2){white-space:nowrap;}
+    .tv-tbl td:last-child,.tv-tbl th:last-child{padding-right:0;text-align:right;}
     .tv-btn{width:100%;padding:14px;margin-bottom:10px;background:#e6c463;border:none;border-radius:8px;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.05rem;letter-spacing:2px;cursor:pointer;color:#111;}
     .tv-btn.ghost{background:transparent;border:1px solid #3a3f4b;color:#e8eaf0;margin-top:10px;}
     .tv-btn:disabled{opacity:.5;}
@@ -5205,13 +5217,19 @@ function tvSchedHtml(){
   if(!days.length) return '<div class="tv-card"><div class="tv-t">Schedule</div><div class="tv-p">Nothing has been posted yet.</div></div>';
   const head = d => '<div class="tv-day">' + tvEsc(TV_DAYS[d.day] + ' ' + tvDate(d.date).slice(0, 5)) + '</div>';
   const mine = tvSchedMine(days);
-  let h = '<div class="tv-card"><div class="tv-t">Your classes</div>';
-  if(!mine.length) h += '<div class="tv-p">You are not on the schedule yet.</div>';
-  let last = '';
-  mine.forEach(r => {
-    if(r.date !== last){ last = r.date; h += head(r); }
-    h += tvSchedRow({ time:r.time, label:r.label, mine:r.job }, r.duration + ' min · ' + tvJobWord(r.job));
-  });
+  // Reads like a printed schedule: one line a class, the date once a day.
+  let h = '<div class="tv-sheet"><div class="tv-sheet-t">Your classes</div>';
+  if(!mine.length) h += '<div class="tv-sheet-p">You are not on the schedule yet.</div>';
+  else {
+    h += '<table class="tv-tbl"><thead><tr><th>Date</th><th>Time</th><th>Class</th><th>Role</th></tr></thead><tbody>';
+    let last = '';
+    mine.forEach(r => {
+      const first = r.date !== last; last = r.date;
+      h += '<tr' + (first ? ' class="new"' : '') + '><td>' + (first ? tvEsc(TV_DAYS[r.day].slice(0, 3) + ' ' + tvDate(r.date).slice(0, 5)) : '') + '</td>'
+        + '<td>' + tvEsc(r.time) + '</td><td>' + tvEsc(r.label) + '</td><td>' + tvJobWord(r.job) + '</td></tr>';
+    });
+    h += '</tbody></table>';
+  }
   h += '</div>';
   const weeks = tvSchedWeeks(days);
   if(weeks.indexOf(TV.schedWeek) === -1) TV.schedWeek = weeks[0];
