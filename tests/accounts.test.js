@@ -1,15 +1,17 @@
 /* ============================================================================
- * Classes belong to accounts, not names (Race, 2026-10-28)
+ * Who may write a class's plan (owner, 2026-12-12)
  * ----------------------------------------------------------------------------
  * Plain Node, no dependencies. Run from the classplan repo root:
  *     node tests/accounts.test.js
  *
- * An instructor could edit any class whose assigned name matched the first
- * name on their login, and the instructor list was an in-memory roster that
- * reset to "Chief" on every load. Now a class carries the account id that
- * teaches it (a week's own assignment, else the class's regular instructor),
- * and only that account may plan it. The database enforces the same rule
- * (sql/class-planners.sql); these pull the real functions out of the page.
+ * "People should only be able to edit or plan the class that they are
+ * scheduled as the lead. And even then, I should be able to lock some."
+ *
+ * The lead comes from the CRM Schedule, by account, never by name. The
+ * planner's own older assignment still shows a name and lets nobody edit.
+ * The owner can lock a plan: its lead can read it and not change it. The
+ * database enforces the same rule (class_week_is_mine and the lock guard);
+ * these pull the real functions out of the page.
  * ========================================================================== */
 'use strict';
 const assert = require('assert');
@@ -36,86 +38,169 @@ function grab(name) {
   throw new Error('unterminated ' + name);
 }
 
-const ZACH = 'u-zach', ZACH_TWO = 'u-zach-2', DUSTIN = 'u-dustin';
-const KICKBOXING = { day: 0, time: '5:45', label: 'Kickboxing', defaultInstructor: 'Zach Lackey', defaultInstructorId: ZACH };
+const ME = 'u-me', OTHER = 'u-other', OWNER = 'u-owner';
+const CLASS_A = { day: 0, time: '5:45', label: 'Class A', defaultInstructor: 'Sample One', defaultInstructorId: ME };
+// Monday 2026-11-02 is week 0 here; the Monday after is week 1.
+const MONDAYS = ['2026-11-02', '2026-11-09'];
+const row = (date, time, job, name, mine, account) => ({ class_date: date, time, job, slot: 1, name, mine: !!mine, account_id: account || null });
 
 function page(extra) {
   const upserts = [], toasts = [];
   const ctx = vm.createContext(Object.assign({
-    viewAs: null, isAdmin: false, myAccount: { id: ZACH, name: 'Zach Lackey' },
+    viewAs: null, isAdmin: false, myAccount: { id: ME, name: 'Sample One' },
     currentRole: 'student', isPlannerAccount: false, accountIsAdmin: false,
-    planData: {}, currentEntry: null, SCHEDULE_TEMPLATE: [KICKBOXING],
+    planData: {}, currentEntry: null, currentWeekOffset: 0, TEAMWK: {}, SCHEDULE_TEMPLATE: [CLASS_A],
     getWeekStart: () => new Date(2026, 10, 2),
     showToast: m => toasts.push(m), console: { error() {} },
-    sb: { from: () => ({ upsert: async row => { upserts.push(row); return { error: null }; } }) },
+    sb: { from: () => ({ upsert: async r => { upserts.push(r); return { error: null }; } }) },
   }, extra || {}));
-  vm.runInContext(['actingId', 'actingName', 'isMine', 'slotInstructor', 'claimInheritedWeek',
-    'cpIsStaff', 'saveSlot', 'parseSlotKey', 'localYMD'].map(grab).join('\n'), ctx);
+  vm.runInContext(['actingId', 'actingName', 'teamSlot', 'teamIsMe', 'leadsClass', 'entryWeek', 'hasCrmLead', 'isMine', 'isLocked',
+    'canEditEntry', 'slotInstructor', 'claimInheritedWeek', 'cpIsStaff', 'saveSlot', 'parseSlotKey', 'localYMD', 'slotKey',
+    'teamWeeksFrom', 'cellAssistHtml', 'modalTeamHtml'].map(grab).join('\n'), ctx);
   return { ctx, upserts, toasts };
 }
+const entry = (extra) => Object.assign({ day: 0, time: '5:45', weekOffset: 0 }, extra || {});
 
 (async () => {
-  await test("a week with no assignment of its own follows the class's regular instructor", () => {
+  await test('the CRM Schedule is read into weeks, then classes, then people', () => {
     const { ctx } = page();
-    const who = ctx.slotInstructor({ status: 'none', instructor: '', planId: null }, KICKBOXING);
-    assert.deepStrictEqual({ ...who }, { id: ZACH, name: 'Zach Lackey' });
+    const wk = ctx.teamWeeksFrom([
+      row('2026-11-02', '5:45', 'lead', 'Sample O', true),
+      row('2026-11-02', '5:45', 'assist', 'Second P'),
+      row('2026-11-02', '5:45', 'help', 'Third Q'),
+      row('2026-11-10', '4:30', 'lead', 'Second P'),      // the Tuesday of the week after
+      row('2026-12-01', '4:30', 'lead', 'Second P'),      // a week the planner is not showing
+    ], MONDAYS);
+    assert.deepStrictEqual(Object.keys(wk), ['0', '1']);
+    assert.deepStrictEqual(Array.from(wk[0]['0-5:45'].lead, x => x.name), ['Sample O']);
+    assert.deepStrictEqual(Array.from(wk[0]['0-5:45'].assist, x => x.name), ['Second P']);
+    assert.deepStrictEqual(Array.from(wk[0]['0-5:45'].help, x => x.name), ['Third Q']);
+    assert.deepStrictEqual(Array.from(wk[1]['1-4:30'].lead, x => x.name), ['Second P']);
   });
 
-  await test("a week's own assignment wins over the regular instructor", () => {
+  await test('a name from the schedule cannot carry markup into the page', () => {
     const { ctx } = page();
-    const who = ctx.slotInstructor({ instructor: 'Dustin Wilson', instructorId: DUSTIN }, KICKBOXING);
-    assert.strictEqual(who.id, DUSTIN);
+    const wk = ctx.teamWeeksFrom([row('2026-11-02', '5:45', 'lead', '<b>Sam</b> "O" & co')], MONDAYS);
+    assert.strictEqual(wk[0]['0-5:45'].lead[0].name, 'bSam/b O  co');
   });
 
-  await test('owning a class is the account id, so a matching name owns nothing', () => {
-    const { ctx } = page({ myAccount: { id: ZACH_TWO, name: 'Zach Lackey' } });
-    assert.strictEqual(ctx.isMine({ instructor: 'Zach Lackey', instructorId: ZACH }), false,
-      'a second account named Zach must not plan the first Zach\'s class');
-    assert.strictEqual(ctx.isMine({ instructor: 'Zach Lackey', instructorId: ZACH_TWO }), true);
-  });
-
-  await test('a class with a name but no account belongs to nobody', () => {
+  await test('only the lead on a class owns its plan', () => {
     const { ctx } = page();
-    assert.strictEqual(ctx.isMine({ instructor: 'Zach Lackey', instructorId: null }), false);
+    ctx.TEAMWK = ctx.teamWeeksFrom([
+      row('2026-11-02', '5:45', 'lead', 'Sample O', true),
+      row('2026-11-09', '5:45', 'assist', 'Sample O', true),
+    ], MONDAYS);
+    assert.strictEqual(ctx.isMine(entry()), true, 'lead this week');
+    assert.strictEqual(ctx.canEditEntry(entry()), true);
+    assert.strictEqual(ctx.isMine(entry({ weekOffset: 1 })), false, 'assisting is not leading');
+    assert.strictEqual(ctx.canEditEntry(entry({ weekOffset: 1 })), false);
+    assert.strictEqual(ctx.isMine(entry({ time: '4:30' })), false, 'a class nobody placed me on');
   });
 
-  await test("an admin previewing an instructor sees that instructor's classes as theirs", () => {
-    const { ctx } = page({ myAccount: { id: 'u-race', name: 'Race Bares' }, viewAs: { id: DUSTIN, name: 'Dustin Wilson' } });
-    assert.strictEqual(ctx.isMine({ instructorId: DUSTIN }), true);
-    assert.strictEqual(ctx.actingName(), 'Dustin Wilson');
+  await test("the planner's own older assignment lets nobody edit", () => {
+    const { ctx } = page();
+    // Regular instructor on the class, and written on the week, but not the lead in the CRM.
+    assert.strictEqual(ctx.isMine(entry({ instructor: 'Sample One', instructorId: ME })), false);
+    assert.strictEqual(ctx.canEditEntry(entry({ instructor: 'Sample One', instructorId: ME })), false);
   });
 
-  await test('saving a plan on a followed week writes the instructor account onto it', () => {
-    const { ctx } = page({ currentEntry: { instructor: 'Zach Lackey', instructorId: ZACH } });
-    const pd = { status: 'none', instructor: '', planId: null };
+  await test('a locked plan cannot be changed by its lead; the owner still can', () => {
+    const { ctx } = page();
+    ctx.TEAMWK = ctx.teamWeeksFrom([row('2026-11-02', '5:45', 'lead', 'Sample O', true)], MONDAYS);
+    ctx.planData['0-0-5:45'] = { status: 'reviewed', planId: '0-0-5:45', locked: true };
+    assert.strictEqual(ctx.isLocked(entry()), true);
+    assert.strictEqual(ctx.canEditEntry(entry()), false);
+    assert.ok(ctx.modalTeamHtml(entry()).includes('Locked'));
+    const owner = page({ isAdmin: true, accountIsAdmin: true, myAccount: { id: OWNER, name: 'Owner' } }).ctx;
+    owner.planData['0-0-5:45'] = { status: 'reviewed', planId: '0-0-5:45', locked: true };
+    assert.strictEqual(owner.canEditEntry(entry()), true);
+  });
+
+  await test('the owner edits a class with no lead placed; nobody else does', () => {
+    assert.strictEqual(page({ isAdmin: true, accountIsAdmin: true }).ctx.canEditEntry(entry()), true);
+    assert.strictEqual(page().ctx.canEditEntry(entry()), false);
+  });
+
+  await test("the owner previewing somebody sees that person's lead classes as theirs", () => {
+    const { ctx } = page({ myAccount: { id: OWNER, name: 'Owner' }, accountIsAdmin: true, viewAs: { id: OTHER, name: 'Second Person' } });
+    ctx.TEAMWK = ctx.teamWeeksFrom([
+      row('2026-11-02', '5:45', 'lead', 'Second P', true, OTHER),   // mine is about the owner's own sign-in, not the preview
+      row('2026-11-02', '4:30', 'lead', 'Sample O', true, OWNER),
+    ], MONDAYS);
+    assert.strictEqual(ctx.isMine(entry()), true);
+    assert.strictEqual(ctx.isMine(entry({ time: '4:30' })), false);
+    assert.strictEqual(ctx.actingName(), 'Second Person');
+  });
+
+  await test('the name on a class is the lead from the CRM when the week has one', () => {
+    const { ctx } = page();
+    ctx.TEAMWK = ctx.teamWeeksFrom([
+      row('2026-11-02', '5:45', 'lead', 'Second P'), row('2026-11-02', '5:45', 'lead', 'Sample O', true),
+      row('2026-11-02', '5:45', 'assist', 'Third Q'),
+    ], MONDAYS);
+    const who = ctx.slotInstructor({ instructor: 'Old Name', instructorId: OTHER }, CLASS_A, 0);
+    assert.strictEqual(who.name, 'Second P, Sample O');
+    assert.strictEqual(who.id, ME);
+    assert.strictEqual(ctx.hasCrmLead(entry()), true);
+    assert.ok(ctx.cellAssistHtml(0, CLASS_A).includes('Third Q'));
+    assert.ok(ctx.modalTeamHtml(entry()).includes('Assist Third Q'));
+  });
+
+  await test('with no lead in the CRM the older name still shows', () => {
+    const { ctx } = page();
+    assert.deepStrictEqual({ ...ctx.slotInstructor({ status: 'none', instructor: '', planId: null }, CLASS_A, 0) }, { id: ME, name: 'Sample One' });
+    assert.strictEqual(ctx.slotInstructor({ instructor: 'Second Person', instructorId: OTHER }, CLASS_A, 0).id, OTHER);
+    assert.strictEqual(ctx.hasCrmLead(entry()), false);
+    assert.strictEqual(ctx.cellAssistHtml(0, CLASS_A), '');
+  });
+
+  await test('a lead saving a plan is written on it as its author', () => {
+    const { ctx } = page({ currentEntry: { instructor: 'Second P', instructorId: null } });
+    const pd = { status: 'none', instructor: 'Second Person', instructorId: OTHER, planId: null };
     ctx.claimInheritedWeek(pd);
-    assert.strictEqual(pd.instructorId, ZACH);
-    assert.strictEqual(pd.instructor, 'Zach Lackey');
+    assert.strictEqual(pd.instructorId, ME);
+    assert.strictEqual(pd.instructor, 'Sample One');
   });
 
-  await test("a week assigned to someone else is never claimed by a save", () => {
-    const { ctx } = page({ currentEntry: { instructor: 'Zach Lackey', instructorId: ZACH } });
-    const pd = { status: 'none', instructor: 'Dustin Wilson', instructorId: DUSTIN, planId: null };
+  await test('the owner saving a plan leaves the name on the week alone', () => {
+    const { ctx } = page({ isAdmin: true, accountIsAdmin: true, currentEntry: { instructor: 'Sample One', instructorId: ME } });
+    const pd = { status: 'none', instructor: 'Second Person', instructorId: OTHER, planId: null };
     ctx.claimInheritedWeek(pd);
-    assert.strictEqual(pd.instructorId, DUSTIN);
+    assert.strictEqual(pd.instructorId, OTHER);
   });
 
-  await test('the saved row carries instructor_id for the database to check', async () => {
+  await test('the saved row carries instructor_id for the database to check, and no lock from a lead', async () => {
     const { ctx, upserts } = page();
-    ctx.planData['0-0-5:45'] = { status: 'draft', instructor: 'Zach Lackey', instructorId: ZACH, planId: '0-0-5:45' };
+    ctx.planData['0-0-5:45'] = { status: 'draft', instructor: 'Sample One', instructorId: ME, planId: '0-0-5:45', locked: true };
     await ctx.saveSlot('0-0-5:45');
     assert.strictEqual(upserts.length, 1);
-    assert.strictEqual(upserts[0].instructor_id, ZACH);
+    assert.strictEqual(upserts[0].instructor_id, ME);
     assert.strictEqual(upserts[0].week_start, '2026-11-02');
+    assert.ok(!('locked' in upserts[0]), 'a lead never sends the lock');
+  });
+
+  await test("the owner's save carries the lock", async () => {
+    const { ctx, upserts } = page({ isAdmin: true, accountIsAdmin: true });
+    ctx.planData['0-0-5:45'] = { status: 'reviewed', planId: '0-0-5:45', locked: true };
+    await ctx.saveSlot('0-0-5:45');
+    assert.strictEqual(upserts[0].locked, true);
   });
 
   await test('a refused save says so instead of failing silently', async () => {
     const { ctx, toasts } = page({
       sb: { from: () => ({ upsert: async () => ({ error: { code: '42501', message: 'new row violates row-level security policy' } }) }) },
     });
-    ctx.planData['0-0-5:45'] = { status: 'draft', instructor: 'Zach Lackey', instructorId: ZACH };
+    ctx.planData['0-0-5:45'] = { status: 'draft', instructor: 'Sample One', instructorId: ME };
     await ctx.saveSlot('0-0-5:45');
-    assert.ok(toasts.some(t => /not assigned to you/.test(t)), toasts.join(' | '));
+    assert.ok(toasts.some(t => /not the lead on this class, or the plan is locked/.test(t)), toasts.join(' | '));
+  });
+
+  await test('the lock button is the owner\'s, and editing goes through one check', () => {
+    assert.ok(src.includes("if (accountIsAdmin && isAdmin && !entry.isArchived) {"));
+    assert.ok(src.includes('const canEdit = canEditEntry(entry);'));
+    assert.ok(src.includes('const canPlan = canEditEntry(entry);'));
+    assert.ok(!src.includes('isAdmin || isMine(entry)'));
+    assert.ok(/function openPlanEntry\(entry\) \{\s+if \(!canEditEntry\(entry\)\)/.test(src));
   });
 
   await test('a class planner account gets in; a student does not', () => {

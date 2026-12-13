@@ -547,6 +547,9 @@ body.light .hdr-tab.active { background: var(--red); }
     .tv-seg{margin-top:8px;font-size:.86rem;line-height:1.45;}
     .tv-seg b{font-weight:700;color:#e6c463;}
     .tv-seg div{white-space:pre-wrap;color:#cfd3dc;}
+    /* My Schedule, inside the planner: the same pieces on the planner's page. */
+    #myschedBody{color:#e8eaf0;}
+    #myschedBody > .tv-in{margin-bottom:12px;}
   </style>
   <div style="max-width:560px;margin:0 auto;padding:16px 14px 60px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
@@ -576,6 +579,7 @@ body.light .hdr-tab.active { background: var(--red); }
   <button class="hdr-tab active" id="tab-schedule" onclick="showMainScreen('dashboard')">Schedule</button>
   <button class="hdr-tab" id="tab-cycle" onclick="showMainScreen('cycle')">Cycle</button>
   <button class="hdr-tab" id="tab-myclasses" onclick="showMainScreen('myclasses')">My Classes</button>
+  <button class="hdr-tab" id="tab-mysched" onclick="showMainScreen('mysched')">My Schedule</button>
   <button class="hdr-tab" id="tab-library" onclick="showMainScreen('library')">Library</button>
   <button class="hdr-tab" id="tab-board" onclick="showMainScreen('board')" style="position:relative;">
 
@@ -634,6 +638,11 @@ body.light .hdr-tab.active { background: var(--red); }
     </div>
 
   </div>
+</div>
+
+<!-- ══ MY SCHEDULE ══ -->
+<div class="screen" id="screen-mysched">
+  <div id="myschedBody" style="max-width:640px;margin:0 auto;padding:16px 14px 80px;"></div>
 </div>
 
 <!-- ══ CYCLE ══ -->
@@ -1012,10 +1021,29 @@ let viewAs = null;            // an admin previewing one instructor's view: { id
 let planners = [];            // accounts that can plan, from class_planner_accounts() (admin only)
 function actingId() { return viewAs ? viewAs.id : myAccount.id; }
 function actingName() { return viewAs ? viewAs.name : (isAdmin ? 'Chief' : myAccount.name); }
-function isMine(entry) { return !!(entry && entry.instructorId && entry.instructorId === actingId()); }
-// Who teaches a class in a given week: the week's own assignment if it has
-// one, otherwise the class's regular instructor from the schedule.
-function slotInstructor(pd, tmpl) {
+// Who is on a class comes from the CRM Schedule (owner, 2026-12-12). TEAMWK
+// holds it for the four weeks the planner shows: week offset, then
+// 'day-time', then the people. Only a lead may write that class's plan, and
+// not once the owner has locked it. The database enforces the same rule.
+let TEAMWK = {};
+function teamSlot(w, day, time) { return (TEAMWK[w] || {})[day + '-' + time] || null; }
+function teamIsMe(person) { return viewAs ? !!(person.id && person.id === viewAs.id) : !!person.mine; }
+function leadsClass(w, day, time) { const ts = teamSlot(w, day, time); return !!(ts && ts.lead.some(teamIsMe)); }
+function entryWeek(entry) { return entry.weekOffset !== undefined ? entry.weekOffset : currentWeekOffset; }
+function hasCrmLead(entry) { const ts = teamSlot(entryWeek(entry), entry.day, entry.time); return !!(ts && ts.lead.length); }
+function isMine(entry) { return !!entry && leadsClass(entryWeek(entry), entry.day, entry.time); }
+function isLocked(entry) { const pd = planData[slotKey(entryWeek(entry), entry.day, entry.time)]; return !!(pd && pd.locked); }
+function canEditEntry(entry) { return isAdmin || (isMine(entry) && !isLocked(entry)); }
+// Who teaches a class in a given week: the lead from the CRM Schedule when
+// the week is given and has one. Otherwise what the planner held before: the
+// week's own assignment, then the class's regular instructor. Those older
+// names still show, and no longer let anybody edit.
+function slotInstructor(pd, tmpl, w) {
+  const ts = (w !== undefined && tmpl) ? teamSlot(w, tmpl.day, tmpl.time) : null;
+  if (ts && ts.lead.length) {
+    const me = ts.lead.find(teamIsMe);
+    return { id: me ? actingId() : (ts.lead[0].id || null), name: ts.lead.map(x => x.name).join(', ') };
+  }
   if (pd && (pd.instructorId || pd.instructor)) return { id: pd.instructorId || null, name: pd.instructor || '' };
   return { id: (tmpl && tmpl.defaultInstructorId) || null, name: (tmpl && tmpl.defaultInstructor) || '' };
 }
@@ -1261,7 +1289,7 @@ function buildGrid() {
       let stackTop = 0;
       dayMorning.forEach(tmpl => {
         const pd = getPlanData(currentWeekOffset, d, tmpl.time);
-        const who = slotInstructor(pd, tmpl);
+        const who = slotInstructor(pd, tmpl, currentWeekOffset);
         const instructor = who.name;
         const status = pd.status;
         const isUnassigned = !instructor && status === 'none';
@@ -1275,7 +1303,7 @@ function buildGrid() {
           : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + (isAdmin ? 'Assign' : '—') + '</div>';
         pill.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH,tmpl.timeM) + '</div>' +
           '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
-          beltDiv + instrDiv;
+          beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
         const entry = {...tmpl, ...pd, instructor, instructorId: who.id, weekOffset: currentWeekOffset};
         pill.addEventListener('click', () => openCellModal(entry));
         strip.appendChild(pill);
@@ -1301,7 +1329,7 @@ function buildGrid() {
 
     dayClasses.forEach((tmpl, idx) => {
       const pd = getPlanData(currentWeekOffset, d, tmpl.time);
-      const who = slotInstructor(pd, tmpl);
+      const who = slotInstructor(pd, tmpl, currentWeekOffset);
       const instructor = who.name;
       const status = pd.status;
       const isUnassigned = !instructor && status === 'none';
@@ -1328,7 +1356,7 @@ function buildGrid() {
         : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + (isAdmin ? 'Assign' : '—') + '</div>';
       cell.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH, tmpl.timeM) + '</div>' +
         '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
-        beltDiv + instrDiv;
+        beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
 
       const entry = {...tmpl, ...pd, instructor, instructorId: who.id, weekOffset: currentWeekOffset};
       cell.addEventListener('click', () => openCellModal(entry));
@@ -1371,8 +1399,9 @@ function openCellModal(entry) {
     <div style="width:100%;display:flex;flex-direction:column;gap:6px;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#27ae60;">${entry.instructor || 'Unassigned'}</span>
-        ${isAdmin ? '<button class="meta-mini-btn" onclick="openReassignPanel()">' + (entry.instructor ? 'Reassign' : 'Assign') + '</button>' : ''}
+        ${isAdmin && !hasCrmLead(entry) ? '<button class="meta-mini-btn" onclick="openReassignPanel()">' + (entry.instructor ? 'Reassign' : 'Assign') + '</button>' : ''}
       </div>
+      ${modalTeamHtml(entry)}
       ${leaders.length > 0 || isAdmin ? `
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           ${leaders.length > 0 ? leaderHtml : '<span style="font-size:11px;color:var(--faint);font-style:italic;">No leaders signed up</span>'}
@@ -1528,7 +1557,7 @@ function openCellModal(entry) {
     }
 
     // Edit Plan Structure button
-    const canEdit = isAdmin || isMine(entry);
+    const canEdit = canEditEntry(entry);
     if (canEdit) {
       const editBtn = document.createElement('button');
       editBtn.className = 'btn btn-ghost';
@@ -1541,7 +1570,7 @@ function openCellModal(entry) {
     // NO PLAN
     body.innerHTML = `<p style="font-size:13px;color:var(--muted);padding:16px 0 8px;">No plan submitted yet for this class.</p>`;
 
-    const canPlan = isAdmin || isMine(entry);
+    const canPlan = canEditEntry(entry);
     if (canPlan) {
       const planBtn = document.createElement('button');
       planBtn.className = 'btn btn-primary';
@@ -1551,6 +1580,17 @@ function openCellModal(entry) {
       actions.appendChild(planBtn);
     }
   } // end else (no plan)
+
+  // The lock is the owner's alone: a locked plan can be read by its lead,
+  // not changed (owner, 2026-12-12).
+  if (accountIsAdmin && isAdmin && !entry.isArchived) {
+    const lockBtn = document.createElement('button');
+    lockBtn.className = 'btn btn-ghost';
+    lockBtn.style.cssText = 'margin-top:6px;width:100%;';
+    lockBtn.textContent = isLocked(entry) ? 'Unlock Plan' : 'Lock Plan';
+    lockBtn.onclick = () => toggleLock(entry);
+    actions.appendChild(lockBtn);
+  }
 
   overlay.classList.add('open');
   pushNav();
@@ -1744,6 +1784,7 @@ function handleOverlayClick(e) {
 // PLAN ENTRY
 // ═══════════════════════════════
 function openPlanEntry(entry) {
+  if (!canEditEntry(entry)) { showToast(isLocked(entry) ? 'This plan is locked' : 'Only the lead on this class can change its plan'); return; }
   currentEntry = entry;
   const dayNames = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   document.getElementById('planTopTitle').textContent = entry.label + (entry.belt ? ' — '+entry.belt : '');
@@ -2159,6 +2200,9 @@ function collectPlanData() {
 // its own. Saving a plan writes that instructor's account onto the week, so
 // the row carries their id and the database lets them save it.
 function claimInheritedWeek(pd) {
+  // A lead writing the plan is its author: the database takes the row only
+  // from the account written on it.
+  if (!isAdmin && !viewAs) { pd.instructorId = myAccount.id; pd.instructor = myAccount.name; return; }
   if (!pd.instructorId && !pd.instructor && currentEntry && currentEntry.instructorId) {
     pd.instructorId = currentEntry.instructorId;
     pd.instructor = currentEntry.instructor || '';
@@ -2225,8 +2269,8 @@ function renderMyClasses() {
     const weekSlots = [];
     SCHEDULE_TEMPLATE.forEach(tmpl => {
       const pd = getPlanData(w, tmpl.day, tmpl.time);
-      const who = slotInstructor(pd, tmpl);
-      if (who.id && who.id === meId) {
+      const who = slotInstructor(pd, tmpl, w);
+      if (leadsClass(w, tmpl.day, tmpl.time)) {
         weekSlots.push({...tmpl, ...pd, instructor: who.name, instructorId: who.id, weekOffset: w});
       }
     });
@@ -2439,7 +2483,7 @@ function renderInstructors() {
   for (let w = 0; w <= 3; w++) {
     SCHEDULE_TEMPLATE.slice().sort((a,b)=> a.day!==b.day ? a.day-b.day : (a.timeH*60+a.timeM)-(b.timeH*60+b.timeM)).forEach(tmpl => {
       const pd = getPlanData(w, tmpl.day, tmpl.time);
-      const instr = slotInstructor(pd, tmpl).name;
+      const instr = slotInstructor(pd, tmpl, w).name;
       if (instr && !(instr in instrFirstAppearance)) {
         instrFirstAppearance[instr] = slotIndex;
       }
@@ -2473,7 +2517,7 @@ function renderInstructors() {
     const weekSlots = [];
     SCHEDULE_TEMPLATE.forEach(tmpl => {
       const pd = getPlanData(w, tmpl.day, tmpl.time);
-      const who = slotInstructor(pd, tmpl);
+      const who = slotInstructor(pd, tmpl, w);
       const instructor = who.name || 'Unassigned';
       const matchesInstr = instrFilter === '' || instructor === instrFilter;
       const matchesStatus = statusFilter === '' || pd.status === statusFilter;
@@ -2705,14 +2749,22 @@ function renderCycle() {
 let lastBoardVisit = new Date(Date.now() - 1000*60*60*1.5); // sim: last visited 1.5h ago
 
 function showMainScreen(name) {
-  ['dashboard','board','cycle','library','compass','progress'].forEach(s => {
+  ['dashboard','board','cycle','library','compass','progress','mysched'].forEach(s => {
     const el = document.getElementById('screen-'+s);
     if (el) el.classList.remove('active');
   });
-  ['schedule','cycle','myclasses','board','library','compass','progress'].forEach(t => {
+  ['schedule','cycle','myclasses','mysched','board','library','compass','progress'].forEach(t => {
     const btn = document.getElementById('tab-'+t);
     if (btn) btn.classList.remove('active');
   });
+
+  if (name === 'mysched') {
+    document.getElementById('screen-mysched').classList.add('active');
+    document.getElementById('tab-mysched').classList.add('active');
+    document.getElementById('weekTabRow').style.display = 'none';
+    msOpen();
+    return;
+  }
 
   if (name === 'compass') {
     document.getElementById('screen-compass').classList.add('active');
@@ -4542,7 +4594,7 @@ async function loadCycleFromSupabase() {
   // A planner-only account cannot read cycles and gets none back. Its class
   // plans must still load, so the week load below always runs.
   else if(data && data.length) applyCycleRows(data);
-  await loadAllVisibleWeeks();
+  await Promise.all([loadAllVisibleWeeks(), loadTeamWeeks()]);
   buildGrid();
 }
 
@@ -4606,11 +4658,13 @@ async function saveSlot(key){
     send_back_note: p.sendBackNote || null, resubmitted_at: p.resubmittedAt || null,
     updated_at: new Date().toISOString()
   };
+  // Only the owner's account sends the lock; the database refuses it from anybody else.
+  if (accountIsAdmin) row.locked = !!p.locked;
   const { error } = await sb.from('class_plans').upsert(row, { onConflict: 'week_start,day,time' });
   if(error){
-    // The database only takes a plan from the account the class is assigned to.
+    // The database only takes a plan from the lead on that class, and not once it is locked.
     console.error('saveSlot failed', error);
-    showToast(error.code === '42501' ? 'Not saved: this class is not assigned to you' : 'Not saved: ' + error.message);
+    showToast(error.code === '42501' ? 'Not saved: you are not the lead on this class, or the plan is locked' : 'Not saved: ' + error.message);
   }
 }
 
@@ -4636,9 +4690,57 @@ async function loadAllVisibleWeeks(){
       status: r.status || 'none', instructor: r.instructor || '', instructorId: r.instructor_id || null,
       planId: r.plan_id || null, planContent: r.plan_content || null,
       chiefNote: r.chief_note || '', sharedWithStudents: !!r.shared_with_students,
-      sendBackNote: r.send_back_note || '', resubmittedAt: r.resubmitted_at || null
+      sendBackNote: r.send_back_note || '', resubmittedAt: r.resubmitted_at || null,
+      locked: !!r.locked
     };
   });
+}
+
+// ── Who is on each class, from the CRM Schedule ──
+// Rows from the database into week offset, then 'day-time', then the people.
+// mondays: the Monday of each week the planner shows, in offset order.
+function teamWeeksFrom(rows, mondays) {
+  const out = {};
+  (rows || []).forEach(r => {
+    const d = String(r.class_date).split('-').map(Number);
+    const dow = (new Date(Date.UTC(d[0], d[1] - 1, d[2])).getUTCDay() + 6) % 7;
+    const w = mondays.indexOf(new Date(Date.UTC(d[0], d[1] - 1, d[2] - dow)).toISOString().slice(0, 10));
+    if (w === -1) return;
+    const wk = out[w] || (out[w] = {});
+    const slot = wk[dow + '-' + r.time] || (wk[dow + '-' + r.time] = { lead: [], assist: [], help: [] });
+    // Names go into the page as they are, so anything that could be markup is dropped.
+    (slot[r.job] || slot.assist).push({ id: r.account_id || null, name: String(r.name || '').replace(/[<>&"]/g, ''), mine: !!r.mine });
+  });
+  return out;
+}
+async function loadTeamWeeks() {
+  const end = getWeekStart(3); end.setDate(end.getDate() + 6);
+  const { data, error } = await sb.rpc('class_team_between', { p_from: localYMD(getWeekStart(0)), p_to: localYMD(end) });
+  if (error) { console.error('class_team_between', error); TEAMWK = {}; return; }
+  TEAMWK = teamWeeksFrom(data, [0, 1, 2, 3].map(o => localYMD(getWeekStart(o))));
+}
+function cellAssistHtml(w, tmpl) {
+  const ts = teamSlot(w, tmpl.day, tmpl.time);
+  if (!ts) return '';
+  const names = ts.assist.concat(ts.help).map(x => x.name);
+  return names.length ? '<div class="cell-instructor" style="opacity:.7;">' + names.join(', ') + '</div>' : '';
+}
+function modalTeamHtml(entry) {
+  const ts = teamSlot(entryWeek(entry), entry.day, entry.time);
+  const bits = [];
+  if (ts && ts.assist.length) bits.push('Assist ' + ts.assist.map(x => x.name).join(', '));
+  if (ts && ts.help.length) bits.push('Help ' + ts.help.map(x => x.name).join(', '));
+  if (isLocked(entry)) bits.push('Locked');
+  return bits.length ? '<div style="font-size:12px;color:var(--muted);">' + bits.join(' · ') + '</div>' : '';
+}
+async function toggleLock(entry) {
+  const key = slotKey(entryWeek(entry), entry.day, entry.time);
+  if (!planData[key]) planData[key] = { status: 'none', instructor: '', planId: null };
+  planData[key].locked = !planData[key].locked;
+  await saveSlot(key);
+  buildGrid();
+  closeModal();
+  showToast(planData[key].locked ? 'Plan locked' : 'Plan unlocked');
 }
 
 function addFutureCycle() {
@@ -5047,6 +5149,10 @@ async function submitNewPassword(){
 const TEAM_FN = 'https://akdncbzxiwvihfcyijvm.supabase.co/functions/v1/team-availability';
 const TV_DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const TV = { me:null, d:null, saving:false, done:false, msg:'' };
+// My Schedule, the planner's tab for a person's own things (owner,
+// 2026-12-12): their classes, their hours and the availability form, one at
+// a time from a dropdown.
+const MS = { on:false, view:'classes', rows:null, state:'idle' };
 
 async function tvCall(body){
   const session = await BTKD.getSession();
@@ -5115,8 +5221,12 @@ function tvField(label, inner){ return '<label class="tv-f"><span>'+label+'</spa
 
 /* The availability part of the team page, as HTML. */
 function tvAvailHtml(){
+  return '<div class="tv-hd">Hi ' + tvEsc(TV.me.first_name || '') + '</div>' + tvSchedHtml() + tvFormHtml();
+}
+/* The form by itself: the planner's My Schedule tab shows only this. */
+function tvFormHtml(){
   const me = TV.me, p = me.period, d = TV.d;
-  let h = '<div class="tv-hd">Hi ' + tvEsc(me.first_name || '') + '</div>' + tvSchedHtml();
+  let h = '';
   if(me.kind === 'leader') return h;
   if(!p){
     h += '<div class="tv-card"><div class="tv-t">Nothing to fill in right now</div><div class="tv-p">When availability opens for a month, the form shows up here.</div></div>';
@@ -5187,6 +5297,8 @@ function tvAvailHtml(){
 }
 /* ── helper spots (leaders) and class plans (everybody on the team) ──── */
 function tvRender(){
+  // Inside the planner the form sits in the My Schedule tab.
+  if(MS.on){ msRender(); return; }
   const box = document.getElementById('cp-team-body');
   if(!box) return;
   box.innerHTML = tvAvailHtml() + (TV.me.kind === 'leader' ? tvHelpHtml() : '') + tvPlansHtml();
@@ -5258,6 +5370,68 @@ function tvSchedHtml(){
 function tvSchedPick(w){ TV.schedWeek = w; tvRender(); }
 
 function tvShortDay(ymd, day){ return TV_DAYS[day].slice(0, 3) + ' ' + tvDate(ymd).slice(0, 5); }
+function tvDow(ymd){ const d = String(ymd).split('-').map(Number); return (new Date(Date.UTC(d[0], d[1] - 1, d[2])).getUTCDay() + 6) % 7; }
+
+/* ── My Schedule ─────────────────────────────────────────────────────── */
+function msYmd(y, m, d){ return new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10); }
+/* The first of this month through the last day of next month. */
+function msRange(today){
+  const d = String(today).split('-').map(Number);
+  return { from: msYmd(d[0], d[1] - 1, 1), to: msYmd(d[0], d[1] + 1, 0) };
+}
+async function msOpen(){
+  MS.on = true;
+  if(MS.state === 'idle'){
+    MS.state = 'loading'; msRender();
+    const r = msRange(localYMD(new Date()));
+    const out = await Promise.all([
+      sb.rpc('my_team_classes', { p_from: r.from, p_to: r.to }),
+      tvCall({ action:'me' }).catch(() => null)
+    ]);
+    if(out[0].error) console.error('my_team_classes', out[0].error);
+    MS.rows = out[0].error ? [] : (out[0].data || []);
+    if(out[1] && out[1].team){ TV.me = out[1]; tvStart(); }
+    MS.state = 'ready';
+  }
+  msRender();
+}
+function msPick(v){ MS.view = v; msRender(); }
+/* The classes I am placed on, from today on, as a printed list. */
+function msClassesHtml(rows, today){
+  const mine = (rows||[]).filter(r => r.class_date >= today);
+  let h = '<div class="tv-sheet"><div class="tv-sheet-t">My classes</div>';
+  if(!mine.length) return h + '<div class="tv-sheet-p">You are not on the schedule yet.</div></div>';
+  h += '<table class="tv-tbl"><thead><tr><th>Date</th><th>Time</th><th>Class</th><th>Role</th></tr></thead><tbody>';
+  let last = '';
+  mine.forEach(r => {
+    const first = r.class_date !== last; last = r.class_date;
+    h += '<tr' + (first ? ' class="new"' : '') + '><td>' + (first ? tvEsc(tvShortDay(r.class_date, tvDow(r.class_date))) : '') + '</td>'
+      + '<td>' + tvEsc(fmtTimeAMPM(Number(r.time_h), Number(r.time_m))) + '</td><td>' + tvEsc(r.label) + '</td><td>' + tvJobWord(r.job) + '</td></tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+/* Hours a month, from the same classes. Hours only: pay stays with the owner. */
+function msHoursHtml(rows, range){
+  let h = '<div class="tv-sheet"><div class="tv-sheet-t">My hours</div>'
+    + '<table class="tv-tbl"><thead><tr><th>Month</th><th>Classes</th><th>Hours</th></tr></thead><tbody>';
+  [range.from.slice(0, 7), range.to.slice(0, 7)].forEach(m => {
+    const list = (rows||[]).filter(r => String(r.class_date).slice(0, 7) === m);
+    const mins = list.reduce((a, r) => a + (Number(r.duration) || 0), 0);
+    h += '<tr class="new"><td>' + tvEsc(tvMonth(m + '-01')) + '</td><td>' + list.length + '</td><td>' + (Math.round(mins / 60 * 100) / 100) + '</td></tr>';
+  });
+  return h + '</tbody></table></div>';
+}
+function msRender(){
+  const box = document.getElementById('myschedBody');
+  if(!box) return;
+  let h = tvSelect('msPick(this.value)', MS.view, [['classes','My classes'],['hours','My hours'],['avail','Availability']]);
+  if(MS.state !== 'ready'){ box.innerHTML = h + '<div class="tv-card"><div class="tv-p">Loading.</div></div>'; return; }
+  const today = localYMD(new Date());
+  if(MS.view === 'hours') h += msHoursHtml(MS.rows, msRange(today));
+  else if(MS.view === 'avail') h += (TV.me && TV.me.team) ? tvFormHtml() : '<div class="tv-card"><div class="tv-p">Your sign-in is not tied to the team yet.</div></div>';
+  else h += msClassesHtml(MS.rows, today);
+  box.innerHTML = h;
+}
 function tvHelpHtml(){
   const rows = TV.board;
   let h = '<div class="tv-card"><div class="tv-t">Help in a class</div><div class="tv-p">Pick the classes you will help in. If your plans change, give the spot back so somebody else can take it.</div>';
