@@ -578,7 +578,7 @@ body.light .hdr-tab.active { background: var(--red); }
 <div style="background:var(--grid-bg);padding:8px 14px;display:flex;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;-ms-overflow-style:none;gap:6px;">
   <button class="hdr-tab active" id="tab-schedule" onclick="showMainScreen('dashboard')">Schedule</button>
   <button class="hdr-tab" id="tab-cycle" onclick="showMainScreen('cycle')">Cycle</button>
-  <button class="hdr-tab" id="tab-myclasses" onclick="showMainScreen('myclasses')">My Classes</button>
+  <button class="hdr-tab" id="tab-myclasses" onclick="showMainScreen('myclasses')">My Class Plan</button>
   <button class="hdr-tab" id="tab-mysched" onclick="showMainScreen('mysched')">My Schedule</button>
   <button class="hdr-tab" id="tab-library" onclick="showMainScreen('library')">Library</button>
   <button class="hdr-tab" id="tab-board" onclick="showMainScreen('board')" style="position:relative;">
@@ -1996,7 +1996,7 @@ function syncRoleChrome() {
   }
   const myTab = document.getElementById('tab-myclasses');
   if (myTab) {
-    myTab.textContent = isAdmin ? 'Instructors' : 'My Classes';
+    myTab.textContent = isAdmin ? 'Instructors' : 'My Class Plan';
     myTab.onclick = isAdmin ? () => showMainScreen('instructors') : () => showMainScreen('myclasses');
   }
   // A planner-only account cannot read cycles, stripes or the student
@@ -2322,7 +2322,7 @@ function renderMyClasses() {
   }
 
   if (totalFound === 0) {
-    list.innerHTML = `<p style="font-size:13px;color:var(--muted);padding:16px 0;">No classes assigned to you in the next 4 weeks.</p>`;
+    list.innerHTML = `<p style="font-size:13px;color:var(--muted);padding:16px 0;">You are not the lead on a class in the next 4 weeks.</p>`;
   }
   // ── Past classes from archives — same format as Archives tab ──
   const archiveSection = document.createElement('div');
