@@ -5092,7 +5092,7 @@ function tvField(label, inner){ return '<label class="tv-f"><span>'+label+'</spa
 /* The availability part of the team page, as HTML. */
 function tvAvailHtml(){
   const me = TV.me, p = me.period, d = TV.d;
-  let h = '<div class="tv-hd">Hi ' + tvEsc(me.first_name || '') + '</div>';
+  let h = '<div class="tv-hd">Hi ' + tvEsc(me.first_name || '') + '</div>' + tvSchedHtml();
   if(me.kind === 'leader') return h;
   if(!p){
     h += '<div class="tv-card"><div class="tv-t">Nothing to fill in right now</div><div class="tv-p">When availability opens for a month, the form shows up here.</div></div>';
@@ -5169,14 +5169,68 @@ function tvRender(){
 }
 async function tvLoadExtras(){
   try{
-    const jobs = [tvCall({ action:'plans' })];
+    const jobs = [tvCall({ action:'plans' }), tvCall({ action:'schedule' })];
     if(TV.me.kind === 'leader') jobs.push(tvCall({ action:'helpers' }));
     const out = await Promise.all(jobs);
     TV.plans = (out[0] && out[0].plans) || [];
-    if(out[1]) TV.board = out[1].board || [];
+    TV.sched = out[1] && out[1].ok ? (out[1].days || []) : null;
+    if(out[2]) TV.board = out[2].board || [];
   }catch(e){ TV.plans = TV.plans || []; }
   tvRender();
 }
+/* ── the schedule (owner, 2026-12-12): the classes I am in, then everybody's.
+ * Only days the owner has submitted, from today on. ───────────────────── */
+function tvAddDays(ymd, n){ const p = String(ymd).split('-').map(Number); return new Date(Date.UTC(p[0], p[1]-1, p[2]+n)).toISOString().slice(0,10); }
+function tvJobWord(job){ return job === 'lead' ? 'Lead' : job === 'help' ? 'Help' : 'Assist'; }
+function tvSchedMine(days){
+  const out = [];
+  (days||[]).forEach(d => (d.classes||[]).forEach(c => {
+    if(c.mine) out.push({ date:d.date, day:d.day, time:c.time, label:c.label, duration:c.duration, job:c.mine });
+  }));
+  return out;
+}
+/* The Monday of each week that has a posted day, in order. */
+function tvSchedWeeks(days){
+  const seen = [];
+  (days||[]).forEach(d => { const m = tvAddDays(d.date, -d.day); if(seen.indexOf(m) === -1) seen.push(m); });
+  return seen.sort();
+}
+function tvSchedRow(c, sub){
+  return '<div class="tv-class' + (c.mine ? ' on' : '') + '"><div class="tv-check" style="cursor:default"><span><b>' + tvEsc(c.time + ' ' + c.label) + '</b>'
+    + (sub ? '<em>' + tvEsc(sub) + '</em>' : '') + '</span></div></div>';
+}
+function tvSchedHtml(){
+  const days = TV.sched;
+  if(!days) return '';
+  if(!days.length) return '<div class="tv-card"><div class="tv-t">Schedule</div><div class="tv-p">Nothing has been posted yet.</div></div>';
+  const head = d => '<div class="tv-day">' + tvEsc(TV_DAYS[d.day] + ' ' + tvDate(d.date).slice(0, 5)) + '</div>';
+  const mine = tvSchedMine(days);
+  let h = '<div class="tv-card"><div class="tv-t">Your classes</div>';
+  if(!mine.length) h += '<div class="tv-p">You are not on the schedule yet.</div>';
+  let last = '';
+  mine.forEach(r => {
+    if(r.date !== last){ last = r.date; h += head(r); }
+    h += tvSchedRow({ time:r.time, label:r.label, mine:r.job }, r.duration + ' min · ' + tvJobWord(r.job));
+  });
+  h += '</div>';
+  const weeks = tvSchedWeeks(days);
+  if(weeks.indexOf(TV.schedWeek) === -1) TV.schedWeek = weeks[0];
+  h += '<div class="tv-card"><div class="tv-t">Full schedule</div>'
+    + tvSelect('tvSchedPick(this.value)', TV.schedWeek, weeks.map(w => [w, 'Week of ' + tvDate(w).slice(0, 5)]));
+  days.filter(d => tvAddDays(d.date, -d.day) === TV.schedWeek).forEach(d => {
+    h += head(d);
+    (d.classes||[]).forEach(c => {
+      const who = [];
+      if((c.lead||[]).length) who.push('Lead ' + c.lead.join(', '));
+      if((c.assist||[]).length) who.push('Assist ' + c.assist.join(', '));
+      if((c.help||[]).length) who.push('Help ' + c.help.join(', '));
+      h += tvSchedRow(c, who.join(' · '));
+    });
+  });
+  return h + '</div>';
+}
+function tvSchedPick(w){ TV.schedWeek = w; tvRender(); }
+
 function tvShortDay(ymd, day){ return TV_DAYS[day].slice(0, 3) + ' ' + tvDate(ymd).slice(0, 5); }
 function tvHelpHtml(){
   const rows = TV.board;
