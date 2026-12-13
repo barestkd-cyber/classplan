@@ -15,7 +15,7 @@ const lift = (name) => {
 };
 const cp = { String, Number, Date, Math, TV: { sched: null }, TV_DAYS: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] };
 vm.createContext(cp);
-vm.runInContext(['tvEsc', 'tvDate', 'tvSelect', 'tvAddDays', 'tvJobWord', 'tvSchedMine', 'tvSchedWeeks', 'tvSchedRow', 'tvSchedHtml'].map(lift).join('\n'), cp);
+vm.runInContext(['tvEsc', 'tvDate', 'tvSelect', 'tvAddDays', 'tvJobWord', 'tvSchedMine', 'tvSchedWeeks', 'tvSchedHtml'].map(lift).join('\n'), cp);
 
 // day: 0 = Monday. Tuesday 2027-01-05 and the Tuesday after.
 const cls = (time, label, mine, lead, assist, help) => ({ time, label, duration: 45, mine: mine || '', lead: lead || [], assist: assist || [], help: help || [] });
@@ -57,11 +57,14 @@ test('the page lists my classes first, then everybody for the week picked', () =
   // The first week is picked; the second week's helper is not on screen.
   assert.equal(cp.TV.schedWeek, '2027-01-04');
   const full = h.slice(h.indexOf('Full schedule'));
-  assert.ok(full.includes('Lead Ann B · Assist Me M'));
-  assert.ok(full.includes('Lead Cy D'));
+  // A table too: a heading a day, then time, class, lead, assist. Mine is marked.
+  assert.ok(full.includes('<th>Time</th><th>Class</th><th>Lead</th><th>Assist</th>'));
+  assert.ok(full.includes('<tr class="day"><td colspan="4">Tuesday 01/05</td></tr>'));
+  assert.ok(full.includes('<tr class="mine"><td>4:30 PM</td><td>Early</td><td>Ann B</td><td>Me M</td></tr>'));
+  assert.ok(full.includes('<tr><td>6:15 PM</td><td>Late</td><td>Cy D</td><td></td></tr>'));
   assert.ok(!full.includes('Kid K'));
   cp.TV.schedWeek = '2027-01-11';
-  assert.ok(cp.tvSchedHtml().includes('Lead Me M · Help Kid K'));
+  assert.ok(cp.tvSchedHtml().includes('<tr class="mine"><td>6:15 PM</td><td>Late</td><td>Me M</td><td>Help Kid K</td></tr>'));
 });
 
 test('the page asks the function for the schedule and never for pay', () => {

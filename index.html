@@ -524,6 +524,18 @@ body.light .hdr-tab.active { background: var(--red); }
     .tv-tbl td:nth-child(1){font-weight:700;white-space:nowrap;}
     .tv-tbl td:nth-child(2){white-space:nowrap;}
     .tv-tbl td:last-child,.tv-tbl th:last-child{padding-right:0;text-align:right;}
+    /* The full schedule: a day heading, then a line a class. My own classes are tinted. */
+    .tv-sheet .tv-in{background:#fff;color:#14161a;border:1px solid #9aa0ab;margin-bottom:6px;}
+    .tv-tbl.full{table-layout:fixed;font-size:.88rem;}
+    .tv-tbl.full th:nth-child(1){width:64px;}
+    .tv-tbl.full th:nth-child(3),.tv-tbl.full th:nth-child(4){width:25%;}
+    .tv-tbl.full th,.tv-tbl.full td{padding-left:6px;overflow-wrap:anywhere;}
+    .tv-tbl.full td{border-top:1px solid #e1e3e8;}
+    .tv-tbl.full td:nth-child(1){font-weight:400;}
+    .tv-tbl.full td:nth-child(2){white-space:normal;}
+    .tv-tbl.full td:last-child,.tv-tbl.full th:last-child{text-align:left;}
+    .tv-tbl.full tr.day td{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1rem;letter-spacing:1px;text-transform:uppercase;padding:16px 0 4px;border-top:0;border-bottom:1px solid #14161a;}
+    .tv-tbl.full tr.mine td{background:#fff3c4;font-weight:600;}
     .tv-btn{width:100%;padding:14px;margin-bottom:10px;background:#e6c463;border:none;border-radius:8px;font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:1.05rem;letter-spacing:2px;cursor:pointer;color:#111;}
     .tv-btn.ghost{background:transparent;border:1px solid #3a3f4b;color:#e8eaf0;margin-top:10px;}
     .tv-btn:disabled{opacity:.5;}
@@ -5207,15 +5219,10 @@ function tvSchedWeeks(days){
   (days||[]).forEach(d => { const m = tvAddDays(d.date, -d.day); if(seen.indexOf(m) === -1) seen.push(m); });
   return seen.sort();
 }
-function tvSchedRow(c, sub){
-  return '<div class="tv-class' + (c.mine ? ' on' : '') + '"><div class="tv-check" style="cursor:default"><span><b>' + tvEsc(c.time + ' ' + c.label) + '</b>'
-    + (sub ? '<em>' + tvEsc(sub) + '</em>' : '') + '</span></div></div>';
-}
 function tvSchedHtml(){
   const days = TV.sched;
   if(!days) return '';
   if(!days.length) return '<div class="tv-card"><div class="tv-t">Schedule</div><div class="tv-p">Nothing has been posted yet.</div></div>';
-  const head = d => '<div class="tv-day">' + tvEsc(TV_DAYS[d.day] + ' ' + tvDate(d.date).slice(0, 5)) + '</div>';
   const mine = tvSchedMine(days);
   // Reads like a printed schedule: one line a class, the date once a day.
   let h = '<div class="tv-sheet"><div class="tv-sheet-t">Your classes</div>';
@@ -5233,19 +5240,20 @@ function tvSchedHtml(){
   h += '</div>';
   const weeks = tvSchedWeeks(days);
   if(weeks.indexOf(TV.schedWeek) === -1) TV.schedWeek = weeks[0];
-  h += '<div class="tv-card"><div class="tv-t">Full schedule</div>'
-    + tvSelect('tvSchedPick(this.value)', TV.schedWeek, weeks.map(w => [w, 'Week of ' + tvDate(w).slice(0, 5)]));
+  // The same printed look: a week at a time, a heading a day, a line a class.
+  h += '<div class="tv-sheet"><div class="tv-sheet-t">Full schedule</div>'
+    + tvSelect('tvSchedPick(this.value)', TV.schedWeek, weeks.map(w => [w, 'Week of ' + tvDate(w).slice(0, 5)]))
+    + '<table class="tv-tbl full"><thead><tr><th>Time</th><th>Class</th><th>Lead</th><th>Assist</th></tr></thead><tbody>';
   days.filter(d => tvAddDays(d.date, -d.day) === TV.schedWeek).forEach(d => {
-    h += head(d);
+    h += '<tr class="day"><td colspan="4">' + tvEsc(TV_DAYS[d.day] + ' ' + tvDate(d.date).slice(0, 5)) + '</td></tr>';
     (d.classes||[]).forEach(c => {
-      const who = [];
-      if((c.lead||[]).length) who.push('Lead ' + c.lead.join(', '));
-      if((c.assist||[]).length) who.push('Assist ' + c.assist.join(', '));
-      if((c.help||[]).length) who.push('Help ' + c.help.join(', '));
-      h += tvSchedRow(c, who.join(' · '));
+      // Helpers sit under the assistants, marked as help.
+      const assist = (c.assist||[]).map(tvEsc).concat((c.help||[]).map(n => 'Help ' + tvEsc(n)));
+      h += '<tr' + (c.mine ? ' class="mine"' : '') + '><td>' + tvEsc(c.time) + '</td><td>' + tvEsc(c.label).replace(/\//g, '/<wbr>') + '</td>'
+        + '<td>' + (c.lead||[]).map(tvEsc).join('<br>') + '</td><td>' + assist.join('<br>') + '</td></tr>';
     });
   });
-  return h + '</div>';
+  return h + '</tbody></table></div>';
 }
 function tvSchedPick(w){ TV.schedWeek = w; tvRender(); }
 
