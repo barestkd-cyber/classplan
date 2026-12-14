@@ -81,7 +81,7 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
 .week-title{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:18px;letter-spacing:.04em;text-transform:uppercase;}
 .week-sub{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;}
 
-.sched-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+.sched-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;}
 .sched-scroll::-webkit-scrollbar{height:3px;}
 .sched-scroll::-webkit-scrollbar-track{background:var(--black);}
 .sched-scroll::-webkit-scrollbar-thumb{background:var(--faint);border-radius:2px;}
@@ -1387,7 +1387,47 @@ function buildGrid() {
     dayWrap.appendChild(body);
     grid.appendChild(dayWrap);
   }
+  applyGridZoom();
 }
+
+// ── Zooming the schedule grid on a phone ──
+// The page is exactly as wide as the screen, so a phone has nothing to zoom
+// out to. Two fingers on the grid shrink or grow the grid itself, from "the
+// whole week fits the screen" up to half again its normal size. The size is
+// kept on the device.
+let gridZoom = 1;
+try { gridZoom = Number(localStorage.getItem('btkd-grid-zoom')) || 1; } catch (_) {}
+function clampGridZoom(z, range) { return Math.max(range.min, Math.min(range.max, z)); }
+function gridZoomRange() {
+  const sc = document.querySelector('.sched-scroll'), g = document.getElementById('schedGrid');
+  if (!sc || !g) return { min: 1, max: 1.5 };
+  const was = g.style.zoom; g.style.zoom = 1;
+  const natural = g.scrollWidth || 640;
+  g.style.zoom = was;
+  return { min: Math.min(1, sc.clientWidth / natural), max: 1.5 };
+}
+function applyGridZoom(z) {
+  const g = document.getElementById('schedGrid'); if (!g) return;
+  gridZoom = clampGridZoom(z === undefined ? gridZoom : z, gridZoomRange());
+  g.style.zoom = gridZoom;
+}
+const gridPinch = { start: null };
+function gridPinchDist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+document.addEventListener('touchstart', e => {
+  const onGrid = e.touches.length === 2 && e.target && e.target.closest && e.target.closest('.sched-scroll');
+  gridPinch.start = onGrid ? { d: gridPinchDist(e.touches) || 1, z: gridZoom, range: gridZoomRange() } : null;
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  const p = gridPinch.start;
+  if (!p || e.touches.length !== 2) return;
+  gridZoom = clampGridZoom(p.z * gridPinchDist(e.touches) / p.d, p.range);
+  document.getElementById('schedGrid').style.zoom = gridZoom;
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!gridPinch.start || e.touches.length >= 2) return;
+  gridPinch.start = null;
+  try { localStorage.setItem('btkd-grid-zoom', String(Math.round(gridZoom * 100) / 100)); } catch (_) {}
+}, { passive: true });
 
 
 
