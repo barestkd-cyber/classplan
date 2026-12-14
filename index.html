@@ -104,6 +104,7 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
 .cell-time{font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--grid-muted);margin-bottom:2px;}
 .cell-program{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:17px;letter-spacing:.02em;line-height:1.1;}
 .cell-belt{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.65;margin-top:1px;}
+.cell-avg{float:right;margin-left:4px;}
 .cell-instructor{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--grid-muted);margin-top:2px;}
 .cell-unassigned-lbl{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--grid-muted);margin-top:2px;}
 
@@ -989,16 +990,17 @@ body.light .hdr-tab.active { background: var(--red); }
     <div style="font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:0.7rem;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:10px;">
       Color Belt Stripes
       <span style="flex:1;height:1px;background:var(--border);display:inline-block;"></span>
-      <select id="compass-filter" onchange="renderCompass()" style="background:var(--surface);border:1px solid var(--border);color:var(--text);padding:4px 8px;border-radius:4px;font-size:0.72rem;font-family:'Barlow Condensed',sans-serif;font-weight:700;outline:none;">
+      <select id="compass-filter" onchange="renderCompass(false)" style="background:var(--surface);border:1px solid var(--border);color:var(--text);padding:4px 8px;border-radius:4px;font-size:0.72rem;font-family:'Barlow Condensed',sans-serif;font-weight:700;outline:none;">
         <option value="all">All Students</option>
-        <option value="eligible">On Pace Only</option>
+        <option value="eligible">Eligible Only</option>
       </select>
     </div>
     <div id="compass-stripes" style="margin-bottom:24px;"></div>
+    <div id="compass-students" style="margin-bottom:28px;"></div>
 
     <!-- CUBS SECTION -->
     <div style="font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:0.7rem;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:10px;">
-      🐻 Cubs Character Stripes
+      🐻 Cubs
       <span style="flex:1;height:1px;background:var(--border);display:inline-block;"></span>
     </div>
     <div id="compass-cubs" style="margin-bottom:28px;"></div>
@@ -1048,6 +1050,9 @@ function actingName() { return viewAs ? viewAs.name : (isAdmin ? 'Chief' : myAcc
 // 'day-time', then the people. Only a lead may write that class's plan, and
 // not once the owner has locked it. The database enforces the same rule.
 let TEAMWK = {};
+// Declared up here: the grid is drawn once while the page is still loading.
+let CLASSAVG = {};
+const CLASSAVG_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 function teamSlot(w, day, time) { return (TEAMWK[w] || {})[day + '-' + time] || null; }
 function teamIsMe(person) { return viewAs ? !!(person.id && person.id === viewAs.id) : !!person.mine; }
 function leadsClass(w, day, time) { const ts = teamSlot(w, day, time); return !!(ts && ts.lead.some(teamIsMe)); }
@@ -1375,7 +1380,7 @@ function buildGrid() {
       const instrDiv = instructor
         ? '<div class="cell-instructor">' + instructor + '</div>'
         : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
-      cell.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH, tmpl.timeM) + '</div>' +
+      cell.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH, tmpl.timeM) + cellAvgHtml(tmpl) + '</div>' +
         '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
         beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
 
@@ -1461,7 +1466,7 @@ function openCellModal(entry) {
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="font-family:'Barlow Condensed',sans-serif;font-size:14px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#27ae60;">${entry.instructor || 'Unassigned'}</span>
       </div>
-      ${modalTeamHtml(entry)}
+      ${modalTeamHtml(entry)}${modalAvgHtml(entry)}
       ${leaders.length > 0 || isAdmin ? `
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           ${leaders.length > 0 ? leaderHtml : '<span style="font-size:11px;color:var(--faint);font-style:italic;">No leaders signed up</span>'}
@@ -4511,7 +4516,7 @@ async function loadCycleFromSupabase() {
   // A planner-only account cannot read cycles and gets none back. Its class
   // plans must still load, so the week load below always runs.
   else if(data && data.length) applyCycleRows(data);
-  await Promise.all([loadAllVisibleWeeks(), loadTeamWeeks()]);
+  await Promise.all([loadAllVisibleWeeks(), loadTeamWeeks(), loadClassAvg()]);
   buildGrid();
 }
 
@@ -4641,6 +4646,44 @@ function cellAssistHtml(w, tmpl) {
   if (!ts) return '';
   const names = ts.assist.concat(ts.help).map(x => x.name);
   return names.length ? '<div class="cell-instructor" style="opacity:.7;">' + names.join(', ') + '</div>' : '';
+}
+// Average students in each class over the last 8 weeks, counted from the
+// attendance the CRM records (owner, 2026-12-13). A check-in names its
+// class with the day and time at the end ("TUE 4:30"); a day the class had
+// no check-ins is left out of the average. Keyed day-time like TEAMWK.
+function classAvgFrom(rows) {
+  const by = {};
+  (rows || []).forEach(r => {
+    const m = /(MON|TUE|WED|THU|FRI|SAT|SUN)\s+(\d{1,2}:\d{2})\s*$/i.exec(String(r.class_label || ''));
+    if (!m || !r.class_date) return;
+    const key = CLASSAVG_DAYS.indexOf(m[1].toUpperCase()) + '-' + m[2];
+    const dates = by[key] || (by[key] = {});
+    dates[r.class_date] = (dates[r.class_date] || 0) + 1;
+  });
+  const out = {};
+  Object.keys(by).forEach(k => {
+    const ns = Object.keys(by[k]).map(d => by[k][d]);
+    out[k] = { avg: ns.reduce((a, b) => a + b, 0) / ns.length, classes: ns.length };
+  });
+  return out;
+}
+async function loadClassAvg() {
+  try {
+    const from = new Date(); from.setDate(from.getDate() - 56);
+    const { data, error } = await sbAll(() => sb.from('attendance').select('class_label,class_date')
+      .gte('class_date', localYMD(from)).lt('class_date', localYMD(new Date())).order('class_date').order('id'));
+    if (error) { console.error('class averages', error); CLASSAVG = {}; return; }
+    CLASSAVG = classAvgFrom(data);
+  } catch (e) { console.error('class averages', e); CLASSAVG = {}; }
+}
+function classAvgOf(day, time) { return CLASSAVG[day + '-' + time] || null; }
+function cellAvgHtml(tmpl) {
+  const a = classAvgOf(tmpl.day, tmpl.time);
+  return a ? '<span class="cell-avg">AVG ' + Math.round(a.avg) + '</span>' : '';
+}
+function modalAvgHtml(entry) {
+  const a = classAvgOf(entry.day, entry.time);
+  return a ? '<div style="font-size:12px;color:var(--muted);">Average ' + (Math.round(a.avg * 10) / 10) + ' students \u00b7 last 8 weeks</div>' : '';
 }
 function modalTeamHtml(entry) {
   const ts = teamSlot(entryWeek(entry), entry.day, entry.time);
@@ -5552,205 +5595,153 @@ initAuth();
 
 // ── CURRICULUM COMPASS ────────────────────────────────────────
 
-const COMPASS_RANK_ORDER = ['White Belt','Yellow Belt','Sr. Yellow Belt','Orange Belt','Sr. Orange Belt','Green Belt','Sr. Green Belt','Purple Belt','Sr. Purple Belt','Blue Belt','Sr. Blue Belt','Brown Belt','Sr. Brown Belt','Red Belt','Sr. Red Belt'];
+// Compass and Progress read the one shared set (owner, 2026-12-13:
+// "everything needs to read the same set of stripes, the same set of
+// attendance"): students from the students view, ranks and stripes from the
+// shared belt list (window.BELTS), earned stripes from student_stripes,
+// classes from attendance. Nothing about a rank or a stripe is typed in here.
 
+// Classes a rank needs before testing (owner confirmed 2026-12-13).
 const COMPASS_CLASS_REQ = {
-  'White Belt':0,'Yellow Belt':12,'Sr. Yellow Belt':12,'Orange Belt':12,'Sr. Orange Belt':12,
-  'Green Belt':14,'Sr. Green Belt':14,'Purple Belt':14,'Sr. Purple Belt':14,'Blue Belt':14,'Sr. Blue Belt':14,
-  'Brown Belt':16,'Sr. Brown Belt':16,'Red Belt':16,'Sr. Red Belt':16
+  'White Belt':0,'Yellow Belt':12,'Senior Yellow Belt':12,'Orange Belt':12,'Senior Orange Belt':12,
+  'Green Belt':14,'Senior Green Belt':14,'Purple Belt':14,'Senior Purple Belt':14,'Blue Belt':14,'Senior Blue Belt':14,
+  'Brown Belt':16,'Senior Brown Belt':16,'Red Belt':16,'Senior Red Belt':16
 };
+const CUBS_CLASS_REQ = 12;
+const BB_CLASS_REQ = 18;
 
-const BEGINNER_RANKS = ['White Belt','Yellow Belt','Sr. Yellow Belt','Orange Belt','Sr. Orange Belt'];
-const GREEN_AND_ABOVE_IDX = 5; // index in COMPASS_RANK_ORDER
-const BROWN_AND_ABOVE_IDX = 11;
-
-// Returns stripes for a given rank with normalized type IDs for compass grouping
-function compassGetStripes(rank){
-  const idx = COMPASS_RANK_ORDER.indexOf(rank);
-  if(idx < 0) return [];
-
-  const isBeginner = BEGINNER_RANKS.includes(rank);
-
-  if(isBeginner){
-    const stripes = [
-      {id:'bs1', color:'#333', typeId:'bs1', label:'Black Stripe 1'},
-      {id:'bs2', color:'#444', typeId:'bs2', label:'Black Stripe 2'},
-      {id:'bs3', color:'#555', typeId:'bs3', label:'Black Stripe 3'},
-      {id:'bs4', color:'#111', typeId:'form', label:'Black Stripe 4 — Form'},
-      {id:'blue', color:'#2a6fdb', typeId:'blue', label:'Blue — Kicks'},
-      {id:'red', color:'#c8102e', typeId:'red', label:'Red — Self Defense'},
-    ];
-    // White belt only has these 6, yellow through sr orange same
-    return stripes;
+// Every row of a query, 1000 at a time (the API stops at 1000 a call).
+// build() must return a fresh, ordered query each time.
+async function sbAll(build){
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build().range(from, from + 999);
+    if (error) return { data: null, error };
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) return { data: rows, error: null };
   }
-
-  // Green and above
-  const stripes = [
-    {id:'black', color:'#111', typeId:'form', label:'Black Stripe — Form'},
-    {id:'gray1', color:'#888', typeId:'gray1', label:'Gray — One Step #1'},
-    {id:'gray2', color:'#777', typeId:'gray2', label:'Gray — One Step #2'},
-    {id:'blue', color:'#2a6fdb', typeId:'blue', label:'Blue — Kicks'},
-    {id:'red', color:'#c8102e', typeId:'red', label:'Red — Self Defense'},
-    {id:'purple', color:'#8b3fa8', typeId:'purple', label:'Purple — Power Combo'},
-    {id:'orange', color:'#f5830a', typeId:'orange', label:'Orange — Mitt Combo'},
-  ];
-  if(idx >= GREEN_AND_ABOVE_IDX) stripes.push({id:'green', color:'#3a9e3a', typeId:'green', label:'Green — Sparring Proficiency'});
-  if(idx >= BROWN_AND_ABOVE_IDX) stripes.push({id:'brown', color:'#7a4e1e', typeId:'brown', label:'Brown — Board Breaking'});
-  return stripes;
 }
 
-// All possible stripe types for compass display order
-const COMPASS_STRIPE_TYPES = [
-  {typeId:'bs1',   color:'#444', label:'Black Stripe 1 (Beginner)'},
-  {typeId:'bs2',   color:'#444', label:'Black Stripe 2 (Beginner)'},
-  {typeId:'bs3',   color:'#444', label:'Black Stripe 3 (Beginner)'},
-  {typeId:'form',  color:'#111', label:'Form Stripe'},
-  {typeId:'gray1', color:'#888', label:'Gray — One Step #1'},
-  {typeId:'gray2', color:'#888', label:'Gray — One Step #2'},
-  {typeId:'blue',  color:'#2a6fdb', label:'Blue — Kicks'},
-  {typeId:'red',   color:'#c8102e', label:'Red — Self Defense'},
-  {typeId:'purple',color:'#8b3fa8', label:'Purple — Power Combo'},
-  {typeId:'orange',color:'#f5830a', label:'Orange — Mitt Combo'},
-  {typeId:'green', color:'#3a9e3a', label:'Green — Sparring Proficiency'},
-  {typeId:'brown', color:'#7a4e1e', label:'Brown — Board Breaking'},
-];
-
-// Read stripe data from Supabase (or local progData if available)
-// For now reads from window._compassData which testing app can populate
-// Falls back to empty if not connected
-// Cubs character stripes — same for all ranks
-const CUBS_CHARACTER_STRIPES = [
-  {id:'yellow', color:'#f5c518', label:'Yellow — Focus'},
-  {id:'orange', color:'#e87722', label:'Orange — Control'},
-  {id:'green',  color:'#3a9e3a', label:'Green — Memory'},
-  {id:'purple', color:'#8b3fa8', label:'Purple — Balance'},
-  {id:'blue',   color:'#2a6fdb', label:'Blue — Fitness'},
-  {id:'brown',  color:'#7a4e1e', label:'Brown — Teamwork'},
-  {id:'red',    color:'#c8102e', label:'Red — Coordination'},
-];
-
-const CUBS_RANK_ORDER = ['White Belt','Yellow Belt','Orange Belt','Green Belt','Purple Belt','Blue Belt','Brown Belt','Red Belt','Black Belt','2nd Degree Black Belt'];
-const CUBS_CLASS_REQ = 12; // same 12 per cycle for all cubs
-
-const BB_CLASS_REQ = 18;
-const BB_RANK_ORDER = ['Probationary Black Belt','Recommended Black Belt','1st Degree Decided Black Belt','1st Degree Decided Black Belt Lvl 2.','1st Degree Senior Black Belt','1st Degree Senior Black Belt Lvl 2.','2nd Degree Black Belt','2nd Degree Black Belt Lvl 2.','2nd Degree Decided Black Belt','2nd Degree Decided Black Belt Lvl 2.','2nd Degree Senior Black Belt','2nd Degree Senior Black Belt Lvl 2.','3rd Degree Black Belt'];
-
-function isCubsRank(rank){ return CUBS_RANK_ORDER.includes(rank) || /^cubs\s/i.test(rank||''); }
-function isBlackBeltRank(rank){ return BB_RANK_ORDER.some(r=>r.toLowerCase()===(rank||'').toLowerCase()) || (rank||'').toLowerCase().includes('black belt'); }
-
-function renderCubsCompass(roster, compassData){
-  const el = document.getElementById('compass-cubs');
-  if(!el) return;
-  const cubs = roster.filter(s => s.program==='cubs' || isCubsRank(s.rank));
-  if(!cubs.length){ el.innerHTML='<div style="color:var(--muted);font-size:0.82rem;padding:8px 0;">No Cubs students in roster.</div>'; return; }
-
-  // Count eligible cubs
-  const eligibleCubs = cubs.filter(s => s.on_pace === true);
-
-  // Summary
-  let html = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.6rem;font-weight:900;color:var(--text);">${cubs.length}</div>
-      <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Total Cubs</div>
-    </div>
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.6rem;font-weight:900;color:#2ecc71;">${eligibleCubs.length}</div>
-      <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">On Pace</div>
-    </div>
-  </div>`;
-
-  // Character stripe bars
-  const stripeMap = {};
-  CUBS_CHARACTER_STRIPES.forEach(s=>{ stripeMap[s.id]={...s,earned:0,total:0}; });
-  cubs.forEach(s=>{
-    const pd = compassData[s.name]||{stripes:{}};
-    CUBS_CHARACTER_STRIPES.forEach(stripe=>{
-      stripeMap[stripe.id].total++;
-      if(pd.stripes&&pd.stripes[stripe.id]) stripeMap[stripe.id].earned++;
+function compassRankName(rank){
+  const r = String(rank == null ? '' : rank).trim();
+  return window.formalRank ? window.formalRank(r) : r;
+}
+function compassBelt(rank){
+  const name = compassRankName(rank);
+  return (window.BELTS || []).find(b => b.name === name) || null;
+}
+// Which group a student is counted in: 'cubs', 'color', 'black', or '' for
+// somebody with no rank on record or in another program.
+function studentGroup(s){
+  const prog = String((s && s.program) || '').trim().toLowerCase();
+  const rank = compassRankName(s && s.rank);
+  if (prog === 'cubs' || /^cubs?\s/i.test(rank)) return 'cubs';
+  if (prog && prog !== 'tkd' && prog !== 'taekwondo') return '';
+  const belt = compassBelt(rank);
+  if (!belt) return '';
+  return belt.group === 'Black Belt' ? 'black' : 'color';
+}
+function classTarget(s, group){
+  if (group === 'cubs') return CUBS_CLASS_REQ;
+  if (group === 'black') return BB_CLASS_REQ;
+  return COMPASS_CLASS_REQ[compassRankName(s.rank)] || 0;
+}
+// A student's classes count from the day they earned the belt they wear, or
+// from the start of the cycle when no date is on record: the same rule the
+// CRM uses on a student's profile.
+function classStartFor(s, cycleStart, fallback){
+  if (s && s.last_tested_date) return String(s.last_tested_date).slice(0, 10);
+  return cycleStart || fallback || '';
+}
+function countClasses(students, rows, cycleStart, fallback){
+  const start = {}, n = {};
+  (students || []).forEach(s => { start[s.id] = classStartFor(s, cycleStart, fallback); n[s.id] = 0; });
+  (rows || []).forEach(r => {
+    if (!(r.student_id in start)) return;
+    if (String(r.class_date || '') >= start[r.student_id]) n[r.student_id]++;
+  });
+  return n;
+}
+// The stripes on a student's belt, each with the key student_stripes saves.
+function compassStripesFor(rank){
+  const belt = compassBelt(rank);
+  if (!belt || !belt.stripes) return [];
+  return (belt.stripes.black || []).concat(belt.stripes.colored || []).map(st => ({
+    key: window.getStripeId(st, belt.name), cat: st.cat || window.getStripeId(st, belt.name),
+    label: st.label || '', color: st.color || '#888'
+  }));
+}
+function compassStripeWord(label){
+  const at = String(label).indexOf('—');
+  return (at >= 0 ? String(label).slice(at + 1) : String(label)).trim();
+}
+// One bar per kind of stripe: how many of the students who have it on their
+// belt have earned it. earned is a Set of student_id|belt|stripe_key.
+function compassStripeBars(students, earned){
+  const bars = {}, order = [];
+  (students || []).forEach(s => {
+    const belt = compassRankName(s.rank);
+    compassStripesFor(s.rank).forEach(st => {
+      let b = bars[st.cat];
+      if (!b) { b = bars[st.cat] = { cat: st.cat, words: [], color: st.color, earned: 0, total: 0 }; order.push(st.cat); }
+      const w = compassStripeWord(st.label);
+      if (w && !b.words.includes(w)) b.words.push(w);
+      b.total++;
+      if (earned.has(s.id + '|' + belt + '|' + st.key)) b.earned++;
     });
   });
+  return order.map(c => {
+    const b = bars[c];
+    let label = b.words[0] || c;
+    if (b.words.length > 1) {
+      const first = b.words[0].split(' ');
+      let k = 0;
+      while (k < first.length && b.words.every(w => w.split(' ')[k] === first[k])) k++;
+      label = first.slice(0, k).join(' ').replace(/\s*&$/, '') || b.words[0];
+    }
+    return { cat: b.cat, label, color: b.color, earned: b.earned, total: b.total };
+  }).sort((a, b) => (a.earned / a.total) - (b.earned / b.total));
+}
 
-  const rows = Object.values(stripeMap).filter(s=>s.total>0).sort((a,b)=>(a.earned/a.total)-(b.earned/b.total));
-  html += rows.map(s=>{
-    const pct = s.total ? Math.round(s.earned/s.total*100) : 0;
-    return `<div style="margin-bottom:10px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div style="width:10px;height:10px;border-radius:50%;background:${s.color};flex-shrink:0;"></div>
-          <span style="font-size:0.8rem;font-weight:600;color:var(--text);">${s.label}</span>
-        </div>
-        <span style="font-size:0.72rem;color:var(--muted);">${s.earned}/${s.total} · ${pct}%</span>
-      </div>
-      <div style="background:var(--border);border-radius:3px;height:5px;overflow:hidden;">
-        <div style="height:100%;width:${pct}%;background:${pct>=80?'#2ecc71':pct>=50?'#d4a017':'#e74c3c'};border-radius:3px;"></div>
-      </div>
-    </div>`;
+function compassCard(n, label, color){
+  return '<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center;">'
+    + '<div style="font-family:\'Barlow Condensed\',sans-serif;font-size:1.8rem;font-weight:900;color:' + (color || 'var(--text)') + ';">' + n + '</div>'
+    + '<div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">' + label + '</div></div>';
+}
+function compassNote(text){
+  return '<div style="color:var(--muted);font-size:0.82rem;padding:8px 0;">' + text + '</div>';
+}
+function compassStudentRow(s, classes, target){
+  const ok = classes >= target;
+  return '<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:6px;display:flex;align-items:center;gap:12px;">'
+    + '<div style="flex:1;min-width:0;">'
+    + '<div style="font-size:0.85rem;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + tvEsc(s.name || '—') + '</div>'
+    + '<div style="font-size:0.7rem;color:var(--muted);">' + tvEsc(s.rank || '—') + '</div></div>'
+    + '<div style="text-align:right;flex-shrink:0;">'
+    + '<div style="font-size:0.75rem;color:' + (ok ? '#2ecc71' : 'var(--muted)') + ';">' + classes + (target ? '/' + target : '') + ' classes</div>'
+    + '<div style="font-size:0.65rem;color:' + (ok ? '#2ecc71' : '#e74c3c') + ';font-weight:700;">' + (ok ? '✓ Eligible' : 'Not Yet') + '</div>'
+    + '</div></div>';
+}
+function compassGroupHtml(list, counts, group){
+  const rows = list.map(s => ({ s, classes: counts[s.id] || 0, target: classTarget(s, group) }));
+  const eligible = rows.filter(r => r.classes >= r.target).length;
+  return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">'
+    + compassCard(rows.length, 'Total') + compassCard(eligible, 'Eligible', '#2ecc71')
+    + '</div>' + rows.map(r => compassStudentRow(r.s, r.classes, r.target)).join('');
+}
+function compassBarsHtml(bars){
+  return bars.map(b => {
+    const pct = b.total ? Math.round(b.earned / b.total * 100) : 0;
+    return '<div style="margin-bottom:12px;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">'
+      + '<div style="display:flex;align-items:center;gap:8px;">'
+      + '<div style="width:10px;height:10px;border-radius:50%;background:' + b.color + ';border:1px solid var(--border);flex-shrink:0;"></div>'
+      + '<span style="font-size:0.82rem;font-weight:600;color:var(--text);">' + tvEsc(b.label) + '</span></div>'
+      + '<span style="font-size:0.75rem;color:var(--muted);">' + b.earned + '/' + b.total + ' · ' + pct + '%</span></div>'
+      + '<div style="background:var(--border);border-radius:3px;height:6px;overflow:hidden;">'
+      + '<div style="height:100%;width:' + pct + '%;background:' + (pct >= 80 ? '#2ecc71' : pct >= 50 ? '#d4a017' : '#e74c3c') + ';border-radius:3px;transition:width 0.4s;"></div>'
+      + '</div></div>';
   }).join('');
-
-  el.innerHTML = html;
-}
-
-function renderBlackBeltCompass(roster, compassData){
-  const el = document.getElementById('compass-blackbelts');
-  if(!el) return;
-  const bbs = roster.filter(s => isBlackBeltRank(s.rank) && !isCubsRank(s.rank));
-  if(!bbs.length){ el.innerHTML='<div style="color:var(--muted);font-size:0.82rem;padding:8px 0;">No black belt students in roster.</div>'; return; }
-
-  const eligible = bbs.filter(s => s.on_pace === true);
-
-  const pct = bbs.length ? Math.round(eligible.length/bbs.length*100) : 0;
-
-  let html = `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px;">
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.6rem;font-weight:900;color:var(--text);">${bbs.length}</div>
-      <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Total</div>
-    </div>
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.6rem;font-weight:900;color:#2ecc71;">${eligible.length}</div>
-      <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">On Pace</div>
-    </div>
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-      <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.6rem;font-weight:900;color:var(--gold);">${pct}%</div>
-      <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Eligible</div>
-    </div>
-  </div>`;
-
-  // Student list sorted by class count desc
-  const sorted = [...bbs].sort((a,b)=>{
-    const pa = compassData[a.name]||{carried:0,attended:0};
-    const pb = compassData[b.name]||{carried:0,attended:0};
-    return ((pb.carried||0)+(pb.attended||0))-((pa.carried||0)+(pa.attended||0));
-  });
-
-  html += sorted.map(s=>{
-    const pd = compassData[s.name]||{carried:0,attended:0};
-    const total = (pd.carried||0)+(pd.attended||0);
-    const elig = total >= BB_CLASS_REQ;
-    return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:6px;display:flex;align-items:center;gap:12px;">
-      <div style="flex:1;min-width:0;">
-        <div style="font-size:0.85rem;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.name}</div>
-        <div style="font-size:0.7rem;color:var(--muted);">${s.rank||'—'}</div>
-      </div>
-      <div style="text-align:right;flex-shrink:0;">
-        <div style="font-size:0.75rem;color:${elig?'#2ecc71':'var(--muted)'};">${total}/${BB_CLASS_REQ} classes</div>
-        <div style="font-size:0.65rem;color:${elig?'#2ecc71':'#e74c3c'};font-weight:700;">${elig?'✓ Eligible':'Not Yet'}</div>
-      </div>
-    </div>`;
-  }).join('');
-
-  el.innerHTML = html;
-}
-
-function isCompassEligible(rank, name){
-  const req = COMPASS_CLASS_REQ[rank];
-  if(!req) return true;
-  const cd = getCompassData();
-  const pd = cd[name] || {carried:0, attended:0};
-  return ((pd.carried||0)+(pd.attended||0)) >= req;
-}
-
-function getCompassData(){
-  return window._compassData || {};
 }
 
 async function renderProgress(){
@@ -5761,9 +5752,9 @@ async function renderProgress(){
 
   const { data: students, error: sErr } = await sb.from('students').select('*').order('name');
   if(sErr){ console.error('progress roster error', sErr); listEl.innerHTML = '<div style="color:var(--muted);padding:16px;">Could not load roster.</div>'; return; }
-  const tkd = (students||[]).filter(s => (s.program||'') === 'TKD');
+  const tkd = (students||[]).filter(s => { const g = studentGroup(s); return g === 'color' || g === 'black'; });
 
-  const { data: stripes, error: stErr } = await sb.from('student_stripes').select('student_id,belt');
+  const { data: stripes, error: stErr } = await sbAll(() => sb.from('student_stripes').select('student_id,belt').order('id'));
   if(stErr) console.error('progress stripes error', stErr);
   const earnedMap = {};
   (stripes||[]).forEach(r => { const k = r.student_id + '|' + (r.belt||''); earnedMap[k] = (earnedMap[k]||0) + 1; });
@@ -5905,110 +5896,79 @@ function closeProgSheet(){
   if(_progDirty){ _progDirty = false; renderProgress(); }
 }
 
-async function renderCompass(){
+let _compassLoad = null;
+async function compassLoad(){
+  const todayYMD = localYMD(new Date());
+  const back = new Date(); back.setDate(back.getDate() - 70);
+  const [st, cy] = await Promise.all([
+    sb.from('students').select('*').order('name'),
+    sb.from('cycle_data').select('start_date').eq('is_active', true).limit(1).maybeSingle()
+  ]);
+  if (st.error) return { error: st.error };
+  const students = st.data || [];
+  const cycleStart = (cy.data && cy.data.start_date) ? String(cy.data.start_date).slice(0, 10) : '';
+  const fallback = localYMD(back);
+  let since = todayYMD;
+  students.forEach(s => { const d = classStartFor(s, cycleStart, fallback); if (d && d < since) since = d; });
+  const [att, str] = await Promise.all([
+    sbAll(() => sb.from('attendance').select('student_id,class_date').gte('class_date', since).order('class_date').order('id')),
+    sbAll(() => sb.from('student_stripes').select('student_id,belt,stripe_key').order('id'))
+  ]);
+  if (att.error) console.error('compass attendance error', att.error);
+  if (str.error) console.error('compass stripes error', str.error);
+  return {
+    students,
+    counts: countClasses(students, att.data || [], cycleStart, fallback),
+    earned: new Set((str.data || []).map(r => r.student_id + '|' + compassRankName(r.belt) + '|' + r.stripe_key)),
+    attendanceFailed: !!att.error
+  };
+}
+
+async function renderCompass(reload){
   const compassEl = document.getElementById('compass-summary');
   const stripesEl = document.getElementById('compass-stripes');
   const studentsEl = document.getElementById('compass-students');
+  const cubsEl = document.getElementById('compass-cubs');
+  const bbEl = document.getElementById('compass-blackbelts');
   if(!compassEl) return;
 
-  // Try to load roster from Supabase
-  let allStudents = [];
-  try {
-    const {data, error} = await sb.from('students').select('*').order('name');
-    console.log('Compass roster fetch:', data?.length, error);
-    allStudents = data||[];
-  } catch(e) {
-    console.error('Compass fetch error:', e);
-    roster = [];
-  }
+  if(reload !== false || !_compassLoad) _compassLoad = compassLoad();
+  let d;
+  try { d = await _compassLoad; } catch(e) { console.error('Compass fetch error:', e); d = { error: e }; }
 
-  if(!allStudents.length){
+  if(d.error || !d.students.length){
     compassEl.innerHTML = '';
-    const isLocal = window.location.protocol === 'file:';
-    const msg = isLocal 
-      ? '⚠️ Running locally — push to testing.barestkd.fit first, then upload your roster there. Compass reads student data from Supabase.'
-      : 'No roster loaded. Upload roster in Testing app first.';
-    stripesEl.innerHTML = `<div style="color:var(--muted);font-size:0.82rem;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:8px;">${msg}</div>`;
-    document.getElementById('compass-cubs').innerHTML = '';
-    document.getElementById('compass-blackbelts').innerHTML = '';
-    studentsEl.innerHTML = '';
+    stripesEl.innerHTML = '<div style="color:var(--muted);font-size:0.82rem;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:8px;">Could not load students.</div>';
+    studentsEl.innerHTML = ''; cubsEl.innerHTML = ''; bbEl.innerHTML = '';
     return;
   }
 
-  const filterMode = document.getElementById('compass-filter')?.value || 'all';
-  const compassData = getCompassData();
+  const groups = { color: [], cubs: [], black: [], '': [] };
+  d.students.forEach(s => groups[studentGroup(s)].push(s));
+  const beltAt = s => (window.BELTS || []).findIndex(b => b.name === compassRankName(s.rank));
+  const byBelt = (a, b) => (beltAt(a) - beltAt(b)) || String(a.name || '').localeCompare(String(b.name || ''));
+  groups.color.sort(byBelt); groups.black.sort(byBelt);
 
-  // Strictly separate into three groups
-  const cubs       = allStudents.filter(s => s.program === 'cubs');
-  const blackBelts = allStudents.filter(s => s.program !== 'cubs' && isBlackBeltRank(s.rank));
-  const colorBelts = allStudents.filter(s => s.program !== 'cubs' && !isBlackBeltRank(s.rank) && COMPASS_RANK_ORDER.includes(s.rank));
-  const eligible   = colorBelts.filter(s => s.on_pace === true);
-  const displayStudents = filterMode === 'eligible' ? eligible : colorBelts;
+  compassEl.innerHTML = ''
+    + compassCard(groups.color.length, 'Color Belts') + compassCard(groups.cubs.length, 'Cubs') + compassCard(groups.black.length, 'Black Belts')
+    + '<div style="grid-column:1/-1;font-size:0.72rem;color:var(--muted);">' + d.students.length + ' students'
+    + (groups[''].length ? ' · ' + groups[''].length + ' not shown (no rank, or another program)' : '')
+    + (d.attendanceFailed ? ' · could not load attendance' : '') + '</div>';
 
-  // Summary cards
-  compassEl.innerHTML = `
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:20px;">
-      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center;">
-        <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.8rem;font-weight:900;color:var(--text);">${colorBelts.length}</div>
-        <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Color Belts</div>
-      </div>
-      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center;">
-        <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.8rem;font-weight:900;color:var(--text);">${cubs.length}</div>
-        <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Cubs</div>
-      </div>
-      <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;text-align:center;">
-        <div style="font-family:'Barlow Condensed',sans-serif;font-size:1.8rem;font-weight:900;color:var(--text);">${blackBelts.length}</div>
-        <div style="font-size:0.62rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Black Belts</div>
-      </div>
-    </div>`;
+  const filterMode = (document.getElementById('compass-filter') || {}).value || 'all';
+  const shown = filterMode === 'eligible'
+    ? groups.color.filter(s => (d.counts[s.id] || 0) >= classTarget(s, 'color'))
+    : groups.color;
 
-  renderCubsCompass(cubs, compassData);
-  renderBlackBeltCompass(blackBelts, compassData);
-
-  if(!displayStudents.length){
-    stripesEl.innerHTML = '<div style="color:var(--muted);font-size:0.82rem;padding:12px 0;">No students match current filter.</div>';
+  if(!shown.length){
+    stripesEl.innerHTML = compassNote('No students match current filter.');
     studentsEl.innerHTML = '';
-    return;
+  } else {
+    stripesEl.innerHTML = compassBarsHtml(compassStripeBars(shown, d.earned));
+    studentsEl.innerHTML = compassGroupHtml(shown, d.counts, 'color');
   }
-
-  // Count stripe completion across display students grouped by typeId
-  const stripeMap = {};
-  COMPASS_STRIPE_TYPES.forEach(t => { stripeMap[t.typeId] = {label:t.label, color:t.color, earned:0, total:0}; });
-
-  displayStudents.forEach(s => {
-    const stripes = compassGetStripes(s.rank);
-    const pd = compassData[s.name] || {stripes:{}};
-    stripes.forEach(stripe => {
-      if(!stripeMap[stripe.typeId]) return;
-      stripeMap[stripe.typeId].total++;
-      if(pd.stripes && pd.stripes[stripe.id]) stripeMap[stripe.typeId].earned++;
-    });
-  });
-
-  // Only show stripe types that have at least one eligible student
-  const stripeRows = COMPASS_STRIPE_TYPES
-    .map(t => stripeMap[t.typeId])
-    .filter(s => s.total > 0)
-    .sort((a,b) => (a.earned/a.total)-(b.earned/b.total));
-
-  stripesEl.innerHTML = stripeRows.map(s => {
-    const pct = s.total ? Math.round(s.earned/s.total*100) : 0;
-    const barColor = pct >= 80 ? '#2ecc71' : pct >= 50 ? '#d4a017' : '#e74c3c';
-    return `<div style="margin-bottom:12px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div style="width:10px;height:10px;border-radius:50%;background:${s.color};flex-shrink:0;"></div>
-          <span style="font-size:0.82rem;font-weight:600;color:var(--text);">${s.label}</span>
-        </div>
-        <span style="font-size:0.75rem;color:var(--muted);">${s.earned}/${s.total} · ${pct}%</span>
-      </div>
-      <div style="background:var(--border);border-radius:3px;height:6px;overflow:hidden;">
-        <div style="height:100%;width:${pct}%;background:${pct>=80?'#2ecc71':pct>=50?'#d4a017':'#e74c3c'};border-radius:3px;transition:width 0.4s;"></div>
-      </div>
-    </div>`;
-  }).join('');
-
-  // Student list removed — stripe bars only
+  cubsEl.innerHTML = groups.cubs.length ? compassGroupHtml(groups.cubs, d.counts, 'cubs') : compassNote('No Cubs students.');
+  bbEl.innerHTML = groups.black.length ? compassGroupHtml(groups.black, d.counts, 'black') : compassNote('No black belt students.');
 }
 
 </script>
