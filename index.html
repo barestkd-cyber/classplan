@@ -1039,6 +1039,11 @@ let currentEntry = null;
 // Who is signed in, by account. A class belongs to an account id
 // (instructorId), never to a name: names are only for showing.
 let accountIsAdmin = false;   // the signed-in account is an admin
+// On the Team page as an instructor (owner, 2026-12-13): they see Cycle,
+// Compass and Progress. Stripes are awarded by the owner, the instructor
+// role, and a black belt with Instructor rank ticked on their Team card.
+let teamKind = '';
+let canAwardStripes = false;
 let isPlannerAccount = false; // a class_planners row: plans classes, nothing else
 let myAccount = { id: null, name: '' };
 let viewAs = null;            // an admin previewing one instructor's view: { id, name }
@@ -2066,9 +2071,9 @@ function syncRoleChrome() {
     myTab.textContent = isAdmin ? 'Instructors' : 'My Class Plan';
     myTab.onclick = isAdmin ? () => showMainScreen('instructors') : () => showMainScreen('myclasses');
   }
-  // A planner-only account cannot read cycles, stripes or the student
-  // roster, so those staff tabs stay hidden for it.
-  const staffTabs = accountIsAdmin || currentRole === 'instructor';
+  // Staff and the Team page's instructors read cycles, stripes and the student
+  // list; any other planner account cannot, so the tabs stay hidden for it.
+  const staffTabs = accountIsAdmin || currentRole === 'instructor' || teamKind === 'instructor';
   ['tab-cycle', 'tab-compass', 'tab-progress'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = staffTabs ? '' : 'none';
@@ -5546,6 +5551,11 @@ async function loadUserProfile(){
     const { data: pl } = await sb.from('class_planners').select('user_id').eq('user_id', currentUser.id).maybeSingle();
     isPlannerAccount = !!pl;
   }
+  teamKind = ''; canAwardStripes = accountIsAdmin || currentRole === 'instructor';
+  if(!canAwardStripes){
+    try { const { data: ta } = await sb.rpc('my_team_access'); const row = (ta || [])[0];
+      if(row){ teamKind = row.kind || ''; canAwardStripes = !!row.can_award; } } catch(e){ console.error('my_team_access', e); }
+  }
   const chip = document.getElementById('userChip');
   if(chip) chip.textContent = name.split(' ')[0];
   syncRoleChrome();
@@ -5750,7 +5760,8 @@ async function renderProgress(){
   if(typeof window.BELTS === 'undefined'){ listEl.innerHTML = '<div style="color:var(--muted);padding:16px;">Belt catalog not loaded.</div>'; return; }
   listEl.innerHTML = '<div style="color:var(--muted);padding:16px;">Loading…</div>';
 
-  const { data: students, error: sErr } = await sb.from('students').select('*').order('name');
+  const { data: students, error: sErr } = await sb.rpc('team_students');
+  _progStudents = students || [];
   if(sErr){ console.error('progress roster error', sErr); listEl.innerHTML = '<div style="color:var(--muted);padding:16px;">Could not load roster.</div>'; return; }
   const tkd = (students||[]).filter(s => { const g = studentGroup(s); return g === 'color' || g === 'black'; });
 
@@ -5782,7 +5793,7 @@ async function renderProgress(){
   }).join('');
 }
 
-let _progCtx = null, _progDirty = false, _progAwardedBy = null;
+let _progCtx = null, _progDirty = false, _progAwardedBy = null, _progStudents = [];
 
 async function progAwarder(){
   if(_progAwardedBy) return _progAwardedBy;
@@ -5802,7 +5813,7 @@ function progStripesFor(rank){
 }
 
 async function openProgStudent(id){
-  const { data: s } = await sb.from('students').select('*').eq('id', id).single();
+  const s = _progStudents.find(x => x.id === id);
   if(!s) return;
   const { left, right } = progStripesFor(s.rank);
   const { data: rows } = await sb.from('student_stripes').select('stripe_key,source,awarded_by,origin').eq('student_id', id).eq('belt', s.rank);
@@ -5849,10 +5860,10 @@ function renderProgSheet(){
       // as confusing (owner, 2026-09-03). Verifying happens on the CRM
       // dashboard.
       + (pending ? '<div style="font-size:.72rem;color:#B88A00;margin-bottom:8px;">Logged in the student profile' + (c.earnedBy && c.earnedBy[st.id] ? ' — they say <b>'+c.earnedBy[st.id]+'</b> gave it' : '') + '. Waiting to be verified on the dashboard.</div>' : '')
-      + '<button class="prog-log-btn '+(on?'logged':'')+'" onclick="toggleProgStripe(\''+st.id+'\')"><div class="prog-log-circle '+(on?'earned':'')+'">'+(on?'✓':'')+'</div><span>'+(pending?'Remove it':(on?'Earned — tap to remove':'Log this stripe'))+'</span></button>'
+      + (!canAwardStripes ? '' : '<button class="prog-log-btn '+(on?'logged':'')+'" onclick="toggleProgStripe(\''+st.id+'\')"><div class="prog-log-circle '+(on?'earned':'')+'">'+(on?'✓':'')+'</div><span>'+(pending?'Remove it':(on?'Earned — tap to remove':'Log this stripe'))+'</span></button>')
       + '</div>'; }).join('');
   document.getElementById('prog-sheet-body').innerHTML =
-    '<div style="padding:6px 4px 12px;"><div style="font-size:.6rem;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Stripes — tap a stripe to view or log</div>'+diag+'<div style="margin-top:10px;">'+panels+'</div></div>';
+    '<div style="padding:6px 4px 12px;"><div style="font-size:.6rem;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px;">Stripes — tap a stripe to view'+(canAwardStripes?' or log':'')+'</div>'+diag+'<div style="margin-top:10px;">'+panels+'</div></div>';
 }
 
 function toggleProgStripePanel(id){
@@ -5875,6 +5886,7 @@ async function activeCycleId(){
   return _activeCycleId;
 }
 async function toggleProgStripe(key){
+  if(!canAwardStripes) return;
   const c = _progCtx; if(!c) return;
   if(c.earned.has(key)){
     const { error } = await sb.from('student_stripes').delete().eq('student_id', c.id).eq('belt', c.rank).eq('stripe_key', key);
@@ -5901,7 +5913,7 @@ async function compassLoad(){
   const todayYMD = localYMD(new Date());
   const back = new Date(); back.setDate(back.getDate() - 70);
   const [st, cy] = await Promise.all([
-    sb.from('students').select('*').order('name'),
+    sb.rpc('team_students'),
     sb.from('cycle_data').select('start_date').eq('is_active', true).limit(1).maybeSingle()
   ]);
   if (st.error) return { error: st.error };

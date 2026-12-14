@@ -129,6 +129,16 @@ test('no rank or stripe list is typed into the planner, and nothing waits on a h
   assert.ok(page.includes('cellAvgHtml(tmpl)'));
 });
 
+test('an instructor on the team gets the tabs; only somebody who may award can log a stripe', () => {
+  assert.ok(page.includes("const staffTabs = accountIsAdmin || currentRole === 'instructor' || teamKind === 'instructor';"));
+  assert.ok(page.includes("sb.rpc('my_team_access')"));
+  assert.ok(!page.includes("sb.from('students')"), 'Compass and Progress read the one student list');
+  assert.equal(page.split("sb.rpc('team_students')").length - 1, 2);
+  const toggle = lift('toggleProgStripe');
+  assert.ok(toggle.indexOf('if(!canAwardStripes) return;') > 0 && toggle.indexOf('if(!canAwardStripes) return;') < toggle.indexOf('student_stripes'));
+  assert.ok(page.includes("(!canAwardStripes ? '' : '<button class=\"prog-log-btn "));
+});
+
 test('the averages exist before the grid is first drawn (it draws while the page loads)', () => {
   const at = page.indexOf('let CLASSAVG = {};');
   assert.ok(at > 0 && at < page.indexOf('function buildGrid('));
