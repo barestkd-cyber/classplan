@@ -189,6 +189,12 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
   #modalOverlay .modal-header > div:last-child{position:absolute;right:16px;top:50%;transform:translateY(-50%);}
   #modalOverlay .modal-title{text-align:center;}
   #modalOverlay .modal-meta{justify-content:center;text-align:center;}
+  /* Run view: the minutes on the left are matched by an equal space on the
+     right, so the segment name and its notes sit in the true middle
+     (owner, 2026-12-15). */
+  #modalOverlay .ro-seg-top{grid-template-columns:44px 1fr 44px;}
+  #modalOverlay .ro-chevron{justify-self:end;}
+  #modalOverlay .ro-seg-desc{padding-left:65px;padding-right:65px;}
   #modalOverlay #modalMeta div{justify-content:center;}
   #modalOverlay .modal-meta-item{font-size:20px;}
   #modalOverlay .modal-body{font-size:17px;text-align:center;}
