@@ -104,7 +104,7 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
 .cell-time{font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--grid-muted);margin-bottom:2px;}
 .cell-program{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:17px;letter-spacing:.02em;line-height:1.1;}
 .cell-belt{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.65;margin-top:1px;}
-.cell-avg{float:right;margin-left:4px;}
+.cell-avg{position:absolute;top:5px;right:6px;}
 .cell-instructor{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--grid-muted);margin-top:2px;}
 .cell-unassigned-lbl{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--grid-muted);margin-top:2px;}
 
@@ -185,7 +185,10 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
   /* Bigger, centered cell modal on PC */
   #modalOverlay .modal-sheet{max-width:760px;padding-bottom:40px;}
   #modalOverlay .modal-title{font-size:30px;}
-  #modalOverlay .modal-meta{justify-content:center;}
+  #modalOverlay .modal-header{position:relative;justify-content:center;padding-left:96px;padding-right:96px;}
+  #modalOverlay .modal-header > div:last-child{position:absolute;right:16px;top:50%;transform:translateY(-50%);}
+  #modalOverlay .modal-title{text-align:center;}
+  #modalOverlay .modal-meta{justify-content:center;text-align:center;}
   #modalOverlay #modalMeta div{justify-content:center;}
   #modalOverlay .modal-meta-item{font-size:20px;}
   #modalOverlay .modal-body{font-size:17px;text-align:center;}
@@ -1334,7 +1337,7 @@ function buildGrid() {
           : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
         pill.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH,tmpl.timeM) + '</div>' +
           '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
-          beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
+          beltDiv + instrDiv;
         const entry = {...tmpl, ...pd, instructor, instructorId: who.id, weekOffset: currentWeekOffset};
         pill.addEventListener('click', () => openCellModal(entry));
         strip.appendChild(pill);
@@ -1387,7 +1390,7 @@ function buildGrid() {
         : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
       cell.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH, tmpl.timeM) + cellAvgHtml(tmpl) + '</div>' +
         '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
-        beltDiv + instrDiv + cellAssistHtml(currentWeekOffset, tmpl);
+        beltDiv + instrDiv;
 
       const entry = {...tmpl, ...pd, instructor, instructorId: who.id, weekOffset: currentWeekOffset};
       cell.addEventListener('click', () => openCellModal(entry));
