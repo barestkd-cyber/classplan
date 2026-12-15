@@ -104,7 +104,12 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
 .cell-time{font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--grid-muted);margin-bottom:2px;}
 .cell-program{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:17px;letter-spacing:.02em;line-height:1.1;}
 .cell-belt{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.65;margin-top:1px;}
-.cell-avg{position:absolute;top:5px;right:6px;}
+.cell-avg{position:absolute;bottom:4px;right:6px;}
+.cell-team{position:absolute;bottom:4px;left:6px;max-width:60%;text-align:left;font-family:'Barlow Condensed',sans-serif;font-size:11px;line-height:1.15;letter-spacing:.04em;color:var(--grid-muted);}
+.cell-team div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cell-team .ct-lead{font-weight:700;}
+/* Keep the middle lines clear of the two bottom corners on narrow screens. */
+.class-cell{padding-bottom:15px !important;}
 .cell-instructor{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--grid-muted);margin-top:2px;}
 .cell-unassigned-lbl{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--grid-muted);margin-top:2px;}
 
@@ -137,6 +142,7 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
 .modal-close{background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;padding:0 4px;line-height:1;}
 .modal-close:hover{color:var(--text);}
 .modal-meta{display:flex;gap:12px;padding:8px 16px;flex-wrap:wrap;}
+.meta-leader{font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);}
 .modal-meta-item{font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);}
 .modal-body{padding:0 16px;}
 
@@ -192,9 +198,22 @@ header{background:var(--grid-bg);border-bottom:2px solid var(--red);padding:0 14
   /* Run view: the minutes on the left are matched by an equal space on the
      right, so the segment name and its notes sit in the true middle
      (owner, 2026-12-15). */
-  #modalOverlay .ro-seg-top{grid-template-columns:44px 1fr 44px;}
+  /* One line for the title: a wider card, less room held for the close
+     button, and the day and time a little smaller beside the class name. */
+  #modalOverlay .modal-sheet{max-width:960px;}
+  #modalOverlay .modal-header{padding-left:60px;padding-right:60px;}
+  #modalOverlay .modal-title{white-space:nowrap;}
+  #modalOverlay .mt-day{margin-left:16px;}
+  #modalOverlay .mt-time{font-size:.66em;margin-left:12px;}
+  /* Leaders and the plan itself read bigger. */
+  #modalOverlay .meta-leader{font-size:18px;}
+  #modalOverlay .ro-focus-text{font-size:18px;}
+  #modalOverlay .ro-mins{font-size:28px;}
+  #modalOverlay .ro-cat-name{font-size:22px;}
+  #modalOverlay .ro-seg-desc{font-size:17px;}
+  #modalOverlay .ro-seg-top{grid-template-columns:56px 1fr 56px;}
   #modalOverlay .ro-chevron{justify-self:end;}
-  #modalOverlay .ro-seg-desc{padding-left:65px;padding-right:65px;}
+  #modalOverlay .ro-seg-desc{padding-left:77px;padding-right:77px;}
   #modalOverlay #modalMeta div{justify-content:center;}
   #modalOverlay .modal-meta-item{font-size:20px;}
   #modalOverlay .modal-body{font-size:17px;text-align:center;}
@@ -1338,12 +1357,10 @@ function buildGrid() {
         pill.className = 'class-cell status-' + status + (isUnassigned ? ' status-unassigned' : '');
         pill.style.cssText = 'position:absolute;top:' + stackTop + 'px;height:' + pillH + 'px;left:2px;right:2px;border-radius:3px;overflow:hidden;cursor:pointer;padding:4px 6px;display:flex;flex-direction:column;justify-content:flex-start;';
         const beltDiv = tmpl.belt ? '<div class="cell-belt ' + progCssOf(tmpl) + '">' + tmpl.belt + '</div>' : '';
-        const instrDiv = instructor
-          ? '<div class="cell-instructor">' + instructor + '</div>'
-          : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
+        const instrDiv = ''; // no lead shows nothing (owner, 2026-12-15: take the dash off)
         pill.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH,tmpl.timeM) + '</div>' +
           '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
-          beltDiv + instrDiv;
+          beltDiv + instrDiv + cellTeamHtml(instructor, tmpl);
         const entry = {...tmpl, ...pd, instructor, instructorId: who.id, weekOffset: currentWeekOffset};
         pill.addEventListener('click', () => openCellModal(entry));
         strip.appendChild(pill);
@@ -1391,12 +1408,10 @@ function buildGrid() {
       cell.style.cssText = 'position:absolute;top:' + top + 'px;height:' + height + 'px;left:2px;right:2px;border-radius:3px;overflow:hidden;cursor:pointer;padding:4px 6px;display:flex;flex-direction:column;justify-content:flex-start;';
 
       const beltDiv = tmpl.belt ? '<div class="cell-belt ' + progCssOf(tmpl) + '">' + tmpl.belt + '</div>' : '';
-      const instrDiv = instructor
-        ? '<div class="cell-instructor">' + instructor + '</div>'
-        : '<div class="cell-unassigned-lbl" style="font-size:8px;">' + '—' + '</div>';
+      const instrDiv = ''; // no lead shows nothing (owner, 2026-12-15: take the dash off)
       cell.innerHTML = '<div class="cell-time">' + fmtTimeAMPM(tmpl.timeH, tmpl.timeM) + cellAvgHtml(tmpl) + '</div>' +
         '<div class="cell-program ' + progCssOf(tmpl) + '">' + tmpl.label + '</div>' +
-        beltDiv + instrDiv;
+        beltDiv + instrDiv + cellTeamHtml(instructor, tmpl);
 
       const entry = {...tmpl, ...pd, instructor, instructorId: who.id, weekOffset: currentWeekOffset};
       cell.addEventListener('click', () => openCellModal(entry));
@@ -1472,7 +1487,7 @@ function openCellModal(entry) {
   title.innerHTML = (entry.label + (entry.belt ? ' — ' + entry.belt : '')) + '<span class="mt-day">' + dayNames[entry.day] + '</span><span class="mt-time">' + timeRange + '</span>';
   const leaders = getLeadersForSlot(entry);
   const leaderHtml = leaders.map(l =>
-    `<span style="font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);">${l.name}</span>`
+    `<span class="meta-leader">${l.name}</span>`
   ).join('<span style="color:var(--faint);margin:0 3px;">·</span>');
 
   meta.innerHTML = `
@@ -4654,6 +4669,10 @@ async function loadTeamWeeks() {
   const { data, error } = await sb.rpc('class_team_between', { p_from: localYMD(getWeekStart(0)), p_to: localYMD(end) });
   if (error) { console.error('class_team_between', error); TEAMWK = {}; return; }
   TEAMWK = teamWeeksFrom(data, [0, 1, 2, 3].map(o => localYMD(getWeekStart(o))));
+}
+function cellTeamHtml(instructor, tmpl) {
+  const esc = v => String(v || '').replace(/[<>&"]/g, '');
+  return instructor ? '<div class="cell-team"><div class="ct-lead">' + esc(instructor) + '</div></div>' : '';
 }
 function cellAssistHtml(w, tmpl) {
   const ts = teamSlot(w, tmpl.day, tmpl.time);
