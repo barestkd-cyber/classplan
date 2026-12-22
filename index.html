@@ -5149,7 +5149,11 @@ async function submitNewPassword(){
  */
 const TEAM_FN = 'https://akdncbzxiwvihfcyijvm.supabase.co/functions/v1/team-availability';
 const TV_DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-const TV = { me:null, d:null, saving:false, done:false, msg:'' };
+// Who this visit is for. The curriculum Team button names its person in the
+// link (#who=), next to the sign-in it hands over; a sign-in with two team
+// members on it is asked. Read here, before the address is cleaned.
+const CP_WHO = (new URLSearchParams(location.hash.replace(/^#/, '')).get('who') || '').trim();
+const TV = { me:null, d:null, saving:false, done:false, msg:'', as: CP_WHO };
 // My Schedule, the planner's tab for a person's own things (owner,
 // 2026-12-12): their classes, their hours and the availability form, one at
 // a time from a dropdown.
@@ -5160,18 +5164,39 @@ async function tvCall(body){
   const res = await fetch(TEAM_FN, {
     method:'POST',
     headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + (session ? session.access_token : '') },
-    body: JSON.stringify(body)
+    // link: Class Plan is where a sign-in gets tied to its team member.
+    body: JSON.stringify(Object.assign({}, body, { link: true }, TV.as ? { as: TV.as } : {}))
   });
   const out = await res.json().catch(() => ({}));
   if(!res.ok && !out.error) out.error = 'Could not reach the server.';
   return out;
 }
+/* Two team members on one sign-in (owner, 2026-12-22): ask which one. */
+function tvWho(people){
+  document.getElementById('cp-loading').style.display = 'none';
+  document.getElementById('cp-login').style.display = 'none';
+  document.getElementById('cp-team').style.display = 'block';
+  const box = document.getElementById('cp-team-body');
+  if(!box) return;
+  box.innerHTML = '<div class="tv-card"><div class="tv-t">Who is this?</div>'
+    + (people||[]).map(p => '<button class="tv-btn ghost" data-who="' + tvEsc(p.id) + '" onclick="tvPickWho(this.dataset.who)">' + tvEsc(p.first_name || '') + '</button>').join('')
+    + '</div>';
+}
+function tvPickWho(id){ TV.as = id; cpTeamOrDenied(); }
 /* Planner or not: a planner goes to the planner; anybody else on the team
  * gets the team view; everybody else is told they have no access. */
 async function cpTeamOrDenied(){
   let me = null;
   try{ me = await tvCall({ action:'me' }); }catch(e){ me = null; }
+  if(me && me.team && me.choose){ tvWho(me.choose); return; }
   if(!me || !me.team){ showCpDenied(); return; }
+  // This sign-in was just tied to an instructor or assistant, so it is a
+  // planner now: load again and it opens the planner. Once, never a loop.
+  if(me.linked && me.kind !== 'leader' && !cpWantsTeam()){
+    let again = false;
+    try{ again = !sessionStorage.getItem('cpLinked'); sessionStorage.setItem('cpLinked', '1'); }catch(e){}
+    if(again){ location.reload(); return; }
+  }
   TV.me = me;
   tvStart();
   tvLoadExtras();
